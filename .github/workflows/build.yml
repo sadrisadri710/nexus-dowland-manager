@@ -41,13 +41,17 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - name: Native host derle (uygulamayla birlikte paketlenir)
+        shell: bash
+        run: |
+          cargo build --release -p nexus-host
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp target/release/nexus-host.exe apps/desktop/src-tauri/binaries/nexus-host-x86_64-pc-windows-msvc.exe
       - name: Rust testleri
         run: cargo test --workspace
       - name: Arayüz bağımlılıkları
         working-directory: apps/desktop
         run: npm ci
-      - name: Native host derle
-        run: cargo build --release -p nexus-host
       - name: Kurulum paketleri (NSIS + MSI)
         working-directory: apps/desktop
         run: npx tauri build

@@ -45,3 +45,26 @@
 - Sistem tepsisi, bildirim, başlangıç kaydı ve güç işlemleri yalnızca Windows'ta doğrulanabilir
   (bu ortamda tepsi alanı yok); Windows testinde kontrol edilecek.
 - Dil seçimi: arayüz metinlerinin çoğu doğrudan Türkçe; İngilizce sözlük yalnızca menü/durumlar için.
+
+## Aşama 4 — Chrome uzantısı ✅
+- Manifest V3, sabit uzantı kimliği (`appoaemllhhmcbkkfaccakdkomlngfee`), service worker, popup, ayarlar, onay penceresi.
+- İndirme yakalama: `downloads.onCreated` → duraklat → uygulamaya gönder → Chrome indirmesini iptal et. Gönderim başarısızsa Chrome indirmesi devam eder.
+- 7 sağ tık menüsü, seçili metinden URL doğrulama, dosya türü / site kuralları (hariç tut, zorunlu).
+- Video algılama: `<video>`/`<source>` + webRequest ile MP4/WebM/OGG/HLS/DASH; Shadow DOM içinde özgün indirme düğmesi. DRM (EME) ve şifreli HLS reddedilir.
+- Testler: 8/8 birim testi, gerçek Chrome'da 7/7 uçtan uca kontrol.
+
+## Aşama 5 — Native Messaging ✅
+- `nexus-host` (Chrome çerçeveleme, 4 MB giriş / 1 MB çıkış sınırı, izinli mesaj listesi) ↔ uygulama: kullanıcıya özel yerel soket (Windows'ta named pipe).
+- Uygulama kapalıysa host onu `--minimized` ile başlatır (yalnızca indirme ekleme / uygulamayı açma isteklerinde).
+- Çerez ve User-Agent yalnızca bellekte tutulur, diske ve arayüze yazılmaz.
+- Gerçek uçtan uca test: Chrome → host → uygulama → indirme tamamlandı, Chrome'da çift dosya oluşmadı, sunucuya çerez iletildi.
+- HLS (şifresiz, VOD) indirme ve birleştirme.
+
+## Aşama 7 — Paketleme (devam ediyor)
+- Uygulama ilk açılışta ve kurulumda (`--register-native-host`) host manifestini yazar; Windows'ta Chrome/Edge/Brave/Chromium için HKCU kayıtları. Kaldırıcı kayıtları siler.
+- `nexus-host.exe` kurulum paketine `externalBin` olarak eklenir. CI NSIS ve MSI üretir.
+
+### Bilinen eksikler
+- FTP ve DASH indirme yok; blob/MSE akışları algılanamaz (Chrome kısıtı); POST ile başlayan indirmeler aktarılamayabilir.
+- Çerezler yalnızca bellekte tutulduğu için oturum gerektiren bir indirme, uygulama yeniden açıldıktan sonra devam edemeyebilir.
+- Tepsi, Windows bildirimleri, otomatik başlatma, uyku/kapatma: Windows üzerinde test edilecek (Aşama 6).

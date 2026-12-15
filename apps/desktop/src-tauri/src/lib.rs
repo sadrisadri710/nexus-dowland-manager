@@ -1,5 +1,6 @@
 mod bridge;
 mod commands;
+mod native_host;
 mod power;
 mod state;
 
@@ -101,6 +102,13 @@ async fn pump_events(handle: AppHandle) {
 }
 
 pub fn run() {
+    // Kurulum sihirbazı tarayıcı köprüsünü kaydetmek için bu bayrakla çağırır.
+    if std::env::args().any(|a| a == "--register-native-host") {
+        let dir = dirs::data_dir().unwrap_or_else(std::env::temp_dir).join(nexus_core::brand::brand().identifier.clone());
+        let _ = std::fs::create_dir_all(&dir);
+        let code = match native_host::register(&dir) { Ok(_) => 0, Err(_) => 1 };
+        std::process::exit(code);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
@@ -127,6 +135,17 @@ pub fn run() {
             }
             tauri::async_runtime::spawn(pump_events(app.handle().clone()));
             bridge::start(app.handle().clone());
+            // Tarayıcı entegrasyonunu (native host manifesti + kayıt defteri) güncelle.
+            let data_dir = app.path().app_data_dir()?;
+            match native_host::register(&data_dir) {
+                Ok(b) => {
+                    tracing::info!("tarayıcı köprüsü kaydedildi: {}", b.join(", "));
+                    for name in b {
+                        let _ = app.state::<state::AppState>().db().touch_browser(&name, None, None);
+                    }
+                }
+                Err(e) => tracing::warn!("tarayıcı köprüsü kaydedilemedi: {e}"),
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
