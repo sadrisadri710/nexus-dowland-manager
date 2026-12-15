@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nexus-core", "crates/nexus-host"]
+members = ["crates/nexus-core", "crates/nexus-host", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

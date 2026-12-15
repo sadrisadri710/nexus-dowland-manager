@@ -1,0 +1,32 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { AppInfo, Category, Download, ErrorLog, Queue, Settings, SiteRule, Stats } from "./types";
+
+/** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!inTauri) throw new Error("Bu ekran yalnızca masaüstü uygulamasında çalışır.");
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : (e as Error)?.message ?? "Bilinmeyen hata");
+  }
+}
+
+export const api = {
+  appInfo: () => call<AppInfo>("app_info"),
+  listDownloads: () => call<Download[]>("list_downloads"),
+  stats: () => call<Stats>("get_stats"),
+  getSettings: () => call<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
+  listCategories: () => call<Category[]>("list_categories"),
+  saveCategory: (category: Category) => call<void>("save_category", { category }),
+  deleteCategory: (id: string) => call<void>("delete_category", { id }),
+  listQueues: () => call<Queue[]>("list_queues"),
+  saveQueue: (queue: Queue) => call<void>("save_queue", { queue }),
+  deleteQueue: (id: string) => call<void>("delete_queue", { id }),
+  listSiteRules: () => call<SiteRule[]>("list_site_rules"),
+  addSiteRule: (pattern: string, action: string) => call<number>("add_site_rule", { pattern, action }),
+  deleteSiteRule: (id: number) => call<void>("delete_site_rule", { id }),
+  recentErrors: (downloadId?: string) => call<ErrorLog[]>("recent_errors", { downloadId: downloadId ?? null }),
+};

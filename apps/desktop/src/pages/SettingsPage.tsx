@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { AppInfo, Settings, SiteRule } from "../lib/types";
+import { api } from "../lib/api";
+import { ErrorNote, Field, PageHeader, Toggle } from "../components/ui";
+
+const TABS = [
+  ["general", "Genel"], ["connection", "Bağlantı"], ["download", "İndirme"], ["speed", "Hız"],
+  ["filetypes", "Dosya türleri"], ["browser", "Tarayıcı"], ["proxy", "Proxy"], ["about", "Hakkında"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+export function SettingsPage({ settings, info, onSaved }: { settings: Settings; info: AppInfo | null; onSaved: (s: Settings) => void }) {
+  const [tab, setTab] = useState<Tab>("general");
+  const [s, setS] = useState<Settings>(settings);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const [rules, setRules] = useState<SiteRule[]>([]);
+  const [newRule, setNewRule] = useState({ pattern: "", action: "exclude" });
+  useEffect(() => setS(settings), [settings]);
+  const loadRules = () => api.listSiteRules().then(setRules).catch((e) => setError(e.message));
+  useEffect(() => { loadRules(); }, []);
+
+  const dirty = JSON.stringify(s) !== JSON.stringify(settings);
+  const set = <K extends keyof Settings>(k: K, patch: Partial<Settings[K]>) => setS((p) => ({ ...p, [k]: { ...p[k], ...patch } }));
+  const save = async () => {
+    setError(null);
+    try { const saved = await api.saveSettings(s); onSaved(saved); setOk(true); setTimeout(() => setOk(false), 1800); }
+    catch (e) { setError((e as Error).message); }
+  };
+  const pickDir = async (key: "defaultDir" | "tempDir") => {
+    const dir = await open({ directory: true, multiple: false });
+    if (typeof dir === "string") set("download", { [key]: dir });
+  };
+  const addRule = async () => {
+    setError(null);
+    try { await api.addSiteRule(newRule.pattern, newRule.action); setNewRule({ ...newRule, pattern: "" }); loadRules(); }
+    catch (e) { setError((e as Error).message); }
+  };
+  const later = (txt: string) => <span className="ml-2 rounded bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-wait">{txt}</span>;
+
+  return (
+    <div>
+      <PageHeader
+        title="Ayarlar"
+        subtitle="Tüm ayarlar yerel veritabanında kalıcı olarak saklanır."
+        actions={
+          <div className="flex gap-2">
+            <button className="btn btn-ghost" disabled={!dirty} onClick={() => setS(settings)}><RotateCcw size={15} /> Geri al</button>
+            <button className="btn btn-primary" disabled={!dirty} onClick={save}><Save size={15} /> {ok ? "Kaydedildi" : "Kaydet"}</button>
+          </div>
+        }
+      />
+      <ErrorNote message={error} />
+      <div className="flex gap-5">
+        <div className="w-44 shrink-0 space-y-0.5">
+          {TABS.map(([id, label]) => (
+            <button key={id} onClick={() => setTab(id)}
+              className={`w-full rounded-lg px-3 py-2 text-left text-[13px] font-medium ${tab === id ? "surface-2" : "muted hover:bg-[var(--surface-2)]"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="card min-w-0 flex-1 divide-y divide-[var(--border)] px-6 py-3 fade-in" key={tab}>
+          {tab === "general" && <>
+            <Field label="Tema">
+              <select className="field" value={s.general.theme} onChange={(e) => set("general", { theme: e.target.value as Settings["general"]["theme"] })}>
+                <option value="dark">Koyu</option><option value="light">Açık</option><option value="system">Sistem</option>
+              </select>
+            </Field>
+            <Field label="Dil">
+              <select className="field" value={s.general.language} onChange={(e) => set("general", { language: e.target.value })}>
+                <option value="tr">Türkçe</option><option value="en">English</option>
+              </select>
+            </Field>
+            <Toggle checked={s.general.launchOnStartup} onChange={(v) => set("general", { launchOnStartup: v })} label="Windows açılışında başlat" hint="Aşama 3'te işletim sistemine kaydedilecek" />
+            <Toggle checked={s.general.runInTray} onChange={(v) => set("general", { runInTray: v })} label="Sistem tepsisinde çalış" />
+            <Toggle checked={s.general.closeToTray} onChange={(v) => set("general", { closeToTray: v })} label="Kapatınca tepsiye küçült" />
+            <Toggle checked={s.general.notifications} onChange={(v) => set("general", { notifications: v })} label="Bildirimler" />
+            <Toggle checked={s.general.notifyOnComplete} onChange={(v) => set("general", { notifyOnComplete: v })} label="İndirme bitince bildir" />
+            <Toggle checked={s.general.notifyOnError} onChange={(v) => set("general", { notifyOnError: v })} label="Hata olunca bildir" />
+          </>}
+          {tab === "connection" && <>
+            <Field label="Varsayılan bağlantı sayısı" hint="Her sunucu çok bağlantıda hızlanmaz; bazı sunucular bağlantı sayısını sınırlar.">
+              <select className="field" value={s.connection.defaultConnections} onChange={(e) => set("connection", { defaultConnections: +e.target.value })}>
+                {[1, 2, 4, 8, 16, 32].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </Field>
+            <Field label="Maksimum eş zamanlı indirme"><input type="number" min={1} max={20} className="field" value={s.connection.maxConcurrentDownloads} onChange={(e) => set("connection", { maxConcurrentDownloads: +e.target.value })} /></Field>
+            <Field label="Zaman aşımı (sn)"><input type="number" min={5} max={600} className="field" value={s.connection.timeoutSecs} onChange={(e) => set("connection", { timeoutSecs: +e.target.value })} /></Field>
+            <Field label="Yeniden deneme sayısı"><input type="number" min={0} max={100} className="field" value={s.connection.maxRetries} onChange={(e) => set("connection", { maxRetries: +e.target.value })} /></Field>
+            <Field label="Denemeler arası bekleme (sn)"><input type="number" min={1} className="field" value={s.connection.retryDelaySecs} onChange={(e) => set("connection", { retryDelaySecs: +e.target.value })} /></Field>
+            <Field label="User-Agent" hint="Boş bırakılırsa uygulamanın varsayılanı kullanılır."><input className="field" value={s.connection.userAgent} onChange={(e) => set("connection", { userAgent: e.target.value })} /></Field>
+          </>}
+          {tab === "download" && <>
+            <Field label="Varsayılan indirme klasörü" hint={info ? `Boşsa: ${info.defaultDownloadDir}` : undefined}>
+              <div className="flex gap-2"><input className="field" value={s.download.defaultDir} onChange={(e) => set("download", { defaultDir: e.target.value })} /><button className="btn btn-ghost" onClick={() => pickDir("defaultDir")}><FolderOpen size={15} /></button></div>
+            </Field>
+            <Field label="Geçici dosya klasörü" hint={info ? `Boşsa: ${info.dataDir}/temp` : undefined}>
+              <div className="flex gap-2"><input className="field" value={s.download.tempDir} onChange={(e) => set("download", { tempDir: e.target.value })} /><button className="btn btn-ghost" onClick={() => pickDir("tempDir")}><FolderOpen size={15} /></button></div>
+            </Field>
+            <Toggle checked={s.download.segmented} onChange={(v) => set("download", { segmented: v })} label="Çok parçalı indirme" />
+            <Toggle checked={s.download.autoRetry} onChange={(v) => set("download", { autoRetry: v })} label="Otomatik yeniden deneme" />
+            <Toggle checked={s.download.useCategoryFolders} onChange={(v) => set("download", { useCategoryFolders: v })} label="Kategori klasörlerini kullan" hint="Örn. .mp4 → Videolar" />
+            <Toggle checked={s.download.verifySha256} onChange={(v) => set("download", { verifySha256: v })} label="Bitince SHA-256 hesapla" />
+            <Field label="Dosya zaten varsa">
+              <select className="field" value={s.download.overwritePolicy} onChange={(e) => set("download", { overwritePolicy: e.target.value as Settings["download"]["overwritePolicy"] })}>
+                <option value="rename">Yeni ad ver (dosya (1).zip)</option><option value="overwrite">Üzerine yaz</option><option value="ask">Sor</option><option value="skip">Atla</option>
+              </select>
+            </Field>
+            <Field label="İndirme tamamlanınca">
+              <select className="field" value={s.download.onComplete} onChange={(e) => set("download", { onComplete: e.target.value })}>
+                <option value="none">Hiçbir şey yapma</option><option value="open_folder">Klasörü aç</option><option value="open_file">Dosyayı aç</option>
+              </select>
+            </Field>
+          </>}
+          {tab === "speed" && <>
+            <Field label="Genel hız limiti (KB/sn, 0 = sınırsız)"><input type="number" min={0} className="field" value={Math.round(s.speed.globalLimit / 1024)} onChange={(e) => set("speed", { globalLimit: +e.target.value * 1024 })} /></Field>
+            <Toggle checked={s.speed.altEnabled} onChange={(v) => set("speed", { altEnabled: v })} label="Alternatif hız profili" hint="Belirtilen saatler arasında aşağıdaki limit uygulanır." />
+            <Field label="Alternatif limit (KB/sn)"><input type="number" min={0} className="field" value={Math.round(s.speed.altLimit / 1024)} onChange={(e) => set("speed", { altLimit: +e.target.value * 1024 })} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Başlangıç"><input type="time" className="field" value={s.speed.altStart} onChange={(e) => set("speed", { altStart: e.target.value })} /></Field>
+              <Field label="Bitiş"><input type="time" className="field" value={s.speed.altEnd} onChange={(e) => set("speed", { altEnd: e.target.value })} /></Field>
+            </div>
+          </>}
+          {tab === "filetypes" && <>
+            <Field label="Tarayıcıdan yakalanacak uzantılar" hint="Virgülle ayırın.">
+              <textarea rows={3} className="field font-mono text-[12px]" value={s.browser.captureExtensions.join(", ")} onChange={(e) => set("browser", { captureExtensions: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) })} />
+            </Field>
+            <Field label="Hariç tutulacak uzantılar">
+              <textarea rows={2} className="field font-mono text-[12px]" value={s.browser.excludedExtensions.join(", ")} onChange={(e) => set("browser", { excludedExtensions: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) })} />
+            </Field>
+            <div className="py-3 text-[12px] muted">Kategori–klasör eşleştirmeleri “Kategoriler” sayfasından düzenlenir.</div>
+          </>}
+          {tab === "browser" && <>
+            <Toggle checked={s.browser.captureEnabled} onChange={(v) => set("browser", { captureEnabled: v })} label="Tarayıcı indirmelerini yakala" />
+            <Toggle checked={s.browser.askBeforeDownload} onChange={(v) => set("browser", { askBeforeDownload: v })} label="İndirmeden önce onay iste" />
+            <Field label="En küçük yakalama boyutu (KB)"><input type="number" min={0} className="field" value={s.browser.minCaptureSizeKb} onChange={(e) => set("browser", { minCaptureSizeKb: +e.target.value })} /></Field>
+            <div className="py-3">
+              <div className="mb-2 text-[12px] font-semibold muted">Site kuralları (anında kaydedilir)</div>
+              <div className="flex gap-2">
+                <input className="field" placeholder="example.com veya *.example.com" value={newRule.pattern} onChange={(e) => setNewRule({ ...newRule, pattern: e.target.value })} />
+                <select className="field !w-44" value={newRule.action} onChange={(e) => setNewRule({ ...newRule, action: e.target.value })}>
+                  <option value="exclude">Hariç tut</option><option value="force">Her zaman yakala</option>
+                </select>
+                <button className="btn btn-ghost" disabled={!newRule.pattern.trim()} onClick={addRule}><Plus size={15} /></button>
+              </div>
+              <ul className="mt-2 text-[13px]">
+                {rules.map((r) => (
+                  <li key={r.id} className="flex items-center justify-between py-1.5">
+                    <span className="font-mono">{r.pattern}</span>
+                    <span className="flex items-center gap-3">
+                      <span className={r.action === "exclude" ? "text-bad" : "text-ok"}>{r.action === "exclude" ? "Hariç" : "Zorunlu"}</span>
+                      <button className="muted hover:text-bad" onClick={() => api.deleteSiteRule(r.id).then(loadRules)}><Trash2 size={14} /></button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="py-3 text-[12px] muted">Chrome ve Edge bağlantısı{later("Aşama 4–5")}</div>
+          </>}
+          {tab === "proxy" && <>
+            <Field label="Proxy türü">
+              <select className="field" value={s.proxy.mode} onChange={(e) => set("proxy", { mode: e.target.value })}>
+                <option value="none">Proxy yok</option><option value="system">Sistem ayarı</option><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option>
+              </select>
+            </Field>
+            {!["none", "system"].includes(s.proxy.mode) && <>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2"><Field label="Sunucu"><input className="field" value={s.proxy.host} onChange={(e) => set("proxy", { host: e.target.value })} /></Field></div>
+                <Field label="Port"><input type="number" className="field" value={s.proxy.port || ""} onChange={(e) => set("proxy", { port: +e.target.value })} /></Field>
+              </div>
+              <Field label="Kullanıcı adı"><input className="field" value={s.proxy.username} onChange={(e) => set("proxy", { username: e.target.value })} /></Field>
+              <div className="py-3 text-[12px] muted">Parola Windows Kimlik Bilgisi Yöneticisi'nde saklanacak; proxy testi indirme motoruyla birlikte gelecek.{later("Aşama 2–3")}</div>
+            </>}
+          </>}
+          {tab === "about" && info && (
+            <div className="space-y-1.5 py-3 text-[13px]">
+              <div className="text-base font-bold">{info.productName} <span className="muted font-normal">v{info.version}</span></div>
+              <div className="muted">Veri klasörü: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dataDir}</span></div>
+              <div className="muted">Veritabanı: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dbPath}</span> (şema v{info.schemaVersion})</div>
+              <div className="muted">Platform: {info.platform}</div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
