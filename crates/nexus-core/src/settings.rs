@@ -169,7 +169,7 @@ impl Settings {
             self.general.theme = "dark".into();
         }
         if self.proxy.mode.is_empty() {
-            self.proxy.mode = "none".into();
+            self.proxy.mode = "system".into();
         }
     }
 }

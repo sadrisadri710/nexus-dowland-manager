@@ -6,6 +6,7 @@
 pub mod brand;
 pub mod categories;
 pub mod db;
+pub mod engine;
 pub mod error;
 pub mod models;
 pub mod settings;
