@@ -8,3 +8,6 @@ description = "Chrome Native Messaging köprüsü: tarayıcı ile Nexus masaüst
 nexus-core = { path = "../nexus-core" }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }

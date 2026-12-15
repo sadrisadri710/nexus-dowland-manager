@@ -704,18 +704,23 @@ impl Database {
             failed: count("SELECT COUNT(*) FROM downloads WHERE status='failed'")?,
             daily_bytes: vec![],
         };
-        // Günlük grafik: download_history'deki 'progress' kayıtlarının bayt toplamı.
-        let mut st = conn.prepare(
-            "SELECT substr(created_at,1,10) d, SUM(bytes) FROM download_history
-             WHERE created_at >= ?1 GROUP BY d ORDER BY d",
-        )?;
-        let since = (Utc::now() - chrono::Duration::days(6)).format("%Y-%m-%d").to_string();
-        let rows: Vec<(String, u64)> = st
-            .query_map([since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64)))?
+        // Günlük grafik: download_history bayt toplamı, kullanıcının yerel gününe göre gruplanır.
+        let mut st = conn.prepare("SELECT created_at, bytes FROM download_history WHERE created_at >= ?1")?;
+        let since = (Utc::now() - chrono::Duration::days(8)).to_rfc3339();
+        let rows: Vec<(String, i64)> = st
+            .query_map([since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0))))?
             .collect::<rusqlite::Result<_>>()?;
+        let mut per_day: std::collections::HashMap<String, u64> = Default::default();
+        for (ts, b) in rows {
+            if let Ok(t) = chrono::DateTime::parse_from_rfc3339(&ts) {
+                let day = t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
+                *per_day.entry(day).or_default() += b.max(0) as u64;
+            }
+        }
+        let today = chrono::Local::now().date_naive();
         for i in (0..7).rev() {
-            let day = (Utc::now() - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
-            let bytes = rows.iter().find(|(d, _)| *d == day).map(|(_, b)| *b).unwrap_or(0);
+            let day = (today - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+            let bytes = per_day.get(&day).copied().unwrap_or(0);
             s.daily_bytes.push((day, bytes));
         }
         Ok(s)

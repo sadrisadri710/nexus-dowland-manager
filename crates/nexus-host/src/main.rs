@@ -72,8 +72,9 @@ impl Bridge {
                 Ok(c) => self.client = Some(c),
                 Err(_) if launch => {
                     let exe = app_path().ok_or("Nexus masaüstü uygulaması bulunamadı. Lütfen yeniden kurun.")?;
-                    std::process::Command::new(&exe)
-                        .arg("--minimized")
+                    let mut cmd = std::process::Command::new(&exe);
+                    detach(&mut cmd);
+                    cmd.arg("--minimized")
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
@@ -165,4 +166,30 @@ mod tests {
         let v = read_message(&mut buf.as_slice()).unwrap().unwrap();
         assert_eq!(v["type"], "error");
     }
+}
+
+/// Uygulama, Chrome'un host'a verdiği stdin/stdout/stderr borularını miras almamalı;
+/// aksi hâlde host kapansa da borular açık kalır ve Chrome bağlantı kopmasını geç fark eder.
+#[cfg(windows)]
+fn detach(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
+    for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let h = GetStdHandle(id);
+            if !h.is_null() && h != INVALID_HANDLE_VALUE {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+    cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+}
+
+#[cfg(not(windows))]
+fn detach(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // Ayrı süreç grubu: tarayıcı host'u sonlandırınca uygulama etkilenmesin.
+    cmd.process_group(0);
 }
