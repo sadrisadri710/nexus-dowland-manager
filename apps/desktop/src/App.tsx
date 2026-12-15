@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { MonitorX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MonitorX, Pause, Play } from "lucide-react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { DetailDialog } from "./components/DetailDialog";
+import { NewDownloadDialog } from "./components/NewDownloadDialog";
+import { Modal } from "./components/Modal";
+import type { RowAction } from "./components/DownloadTable";
 import { Sidebar, type View } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { DownloadTable } from "./components/DownloadTable";
@@ -9,9 +14,9 @@ import { Categories } from "./pages/Categories";
 import { Queues } from "./pages/Queues";
 import { History } from "./pages/History";
 import { SettingsPage } from "./pages/SettingsPage";
-import { api, inTauri } from "./lib/api";
+import { api, inTauri, onEngine } from "./lib/api";
 import { setLanguage, t } from "./lib/i18n";
-import type { AppInfo, Category, Download, Queue, Settings, Stats } from "./lib/types";
+import type { AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
 const FILTERS: Partial<Record<View, (d: Download) => boolean>> = {
   all: () => true,
@@ -37,9 +42,14 @@ export default function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [queues, setQueues] = useState<Queue[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Gerçek hızlar Aşama 2'de motor olaylarından gelecek; o zamana dek boş.
-  const speeds: Record<string, number> = {};
-  const totalSpeed = 0;
+  const [live, setLive] = useState<Record<string, LiveProgress>>({});
+  const [totalSpeed, setTotalSpeed] = useState(0);
+  const [newUrl, setNewUrl] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<Download | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [unseenErrors, setUnseenErrors] = useState(0);
+  const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2600); };
 
   const reload = useCallback(async () => {
     try {
@@ -52,6 +62,61 @@ export default function App() {
   }, []);
 
   useEffect(() => { if (inTauri) reload(); }, [reload]);
+
+  // Motor olayları: canlı ilerleme ve durum değişiklikleri.
+  const reloadTimer = useRef<number | null>(null);
+  useEffect(() => onEngine((ev) => {
+    if (ev.type === "progress") {
+      setLive(Object.fromEntries(ev.items.map((i) => [i.id, i])));
+      setTotalSpeed(ev.totalSpeed);
+      return;
+    }
+    if (ev.type === "changed" && ev.status === "failed") {
+      setUnseenErrors((n) => n + 1);
+      if (ev.error) flash(ev.error);
+    }
+    if (ev.type === "changed" && !["downloading", "probing", "retrying"].includes(ev.status)) {
+      setLive((l) => { const n = { ...l }; delete n[ev.id]; return n; });
+    }
+    if (reloadTimer.current == null) {
+      reloadTimer.current = window.setTimeout(() => { reloadTimer.current = null; reload(); }, 250);
+    }
+  }), [reload]);
+  // Hiç aktif indirme kalmayınca hız sıfırlansın.
+  useEffect(() => {
+    if (!downloads.some((d) => ["downloading", "probing", "retrying"].includes(d.status))) { setLive({}); setTotalSpeed(0); }
+  }, [downloads]);
+
+  const pasteUrl = useCallback(async () => {
+    let text = "";
+    try { text = (await navigator.clipboard.readText()).trim(); } catch { /* izin yoksa boş aç */ }
+    setNewUrl(/^https?:\/\//i.test(text) ? text : "");
+  }, []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest("input,textarea,select");
+      if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); setNewUrl(""); }
+      if (e.ctrlKey && e.key.toLowerCase() === "v" && !typing && newUrl === null) { e.preventDefault(); pasteUrl(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [pasteUrl, newUrl]);
+
+  const onAction = async (a: RowAction, d: Download) => {
+    try {
+      switch (a) {
+        case "start": await api.start(d.id); break;
+        case "pause": await api.pause(d.id); break;
+        case "cancel": await api.cancel(d.id); break;
+        case "restart": await api.restart(d.id); break;
+        case "delete": setToDelete(d); return;
+        case "details": setDetailId(d.id); return;
+        case "copy": await navigator.clipboard.writeText(d.url); flash("Adres panoya kopyalandı."); return;
+        case "reveal": await revealItemInDir(`${d.saveDir}${d.saveDir.includes("\\") ? "\\" : "/"}${d.fileName}`); return;
+      }
+      reload();
+    } catch (e) { flash((e as Error).message); }
+  };
 
   const theme = resolveTheme(settings?.general.theme);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
@@ -95,8 +160,13 @@ export default function App() {
   else if (view === "settings") content = settings && <SettingsPage settings={settings} info={info} onSaved={setSettings} />;
   else content = (
     <div>
-      <PageHeader title={t(`nav.${view}` as never)} subtitle={`${filtered.length} indirme`} />
-      <DownloadTable items={filtered} speeds={speeds} emptyText={query ? "Aramayla eşleşen indirme yok." : "Bu listede indirme yok."} />
+      <PageHeader title={t(`nav.${view}` as never)} subtitle={`${filtered.length} indirme`} actions={
+        <div className="flex gap-2">
+          <button className="btn btn-ghost" onClick={() => api.resumeAll().then(reload).catch((e) => flash(e.message))}><Play size={15} /> Tümünü sürdür</button>
+          <button className="btn btn-ghost" onClick={() => api.pauseAll().then(reload).catch((e) => flash(e.message))}><Pause size={15} /> Tümünü duraklat</button>
+        </div>
+      } />
+      <DownloadTable items={filtered} live={live} onAction={onAction} emptyText={query ? "Aramayla eşleşen indirme yok." : "Bu listede indirme yok."} />
     </div>
   );
 
@@ -105,12 +175,28 @@ export default function App() {
       <Sidebar view={view} onChange={setView} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && FILTERS[view] == null) setView("all"); }}
-          totalSpeed={totalSpeed} theme={theme} onToggleTheme={toggleTheme} engineReady={false} />
+          totalSpeed={totalSpeed} theme={theme} onToggleTheme={toggleTheme}
+          onNew={() => setNewUrl("")} onPaste={pasteUrl}
+          notice={unseenErrors} onBell={() => { setUnseenErrors(0); setView("history"); }} />
         <main className="flex-1 overflow-y-auto px-6 py-6">
           {error && <div className="mb-4 rounded-lg border px-4 py-3 text-[13px] text-bad" style={{ borderColor: "var(--color-bad)" }}>{error}</div>}
           <div key={view} className="fade-in">{content}</div>
         </main>
       </div>
+      {newUrl !== null && settings && (
+        <NewDownloadDialog initialUrl={newUrl} queues={queues} settings={settings} onClose={() => setNewUrl(null)} onAdded={() => { reload(); flash("İndirme eklendi."); }} />
+      )}
+      {detailId && <DetailDialog id={detailId} onClose={() => setDetailId(null)} categoryName={(c) => categories.find((x) => x.id === c)?.name ?? c} />}
+      {toDelete && (
+        <Modal title="İndirmeyi sil" onClose={() => setToDelete(null)} width={460} footer={<>
+          <button className="btn btn-ghost" onClick={() => setToDelete(null)}>Vazgeç</button>
+          <button className="btn btn-ghost" onClick={() => { api.remove(toDelete.id, false).then(reload).catch((e) => flash(e.message)); setToDelete(null); }}>Yalnızca listeden sil</button>
+          {toDelete.status === "completed" && <button className="btn btn-danger" onClick={() => { api.remove(toDelete.id, true).then(reload).catch((e) => flash(e.message)); setToDelete(null); }}>Dosyayla birlikte sil</button>}
+        </>}>
+          <p className="text-[13px]">“{toDelete.fileName}” listeden kaldırılacak. Yarım kalan geçici dosyası silinir.</p>
+        </Modal>
+      )}
+      {toast && <div className="card fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 text-[13px] fade-in">{toast}</div>}
     </div>
   );
 }

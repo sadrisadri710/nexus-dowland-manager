@@ -57,3 +57,23 @@ export interface AppInfo {
   productName: string; shortName: string; version: string; dataDir: string; dbPath: string;
   schemaVersion: number; defaultDownloadDir: string; platform: string;
 }
+
+export interface Segment { downloadId: string; idx: number; start: number; end: number | null; downloaded: number; status: string; }
+export interface HistoryEvent { id: number; downloadId: string; event: string; detail: string | null; createdAt: string; }
+export interface LiveProgress { id: string; downloaded: number; total: number | null; speed: number; activeConnections: number; segments: Segment[]; }
+export interface ProbeResult {
+  url: string; finalUrl: string; fileName: string; totalSize: number | null; resumable: boolean;
+  mimeType: string | null; etag: string | null; lastModified: string | null; headers: [string, string][];
+}
+export interface NewDownload {
+  url: string; fileName?: string | null; saveDir?: string | null; connections?: number | null;
+  queueId?: string | null; referrer?: string | null; expectedSha256?: string | null; startPaused?: boolean; source?: string;
+}
+export interface DownloadDetail {
+  download: Download; segments: Segment[]; history: HistoryEvent[]; errors: ErrorLog[]; live: LiveProgress | null; fullPath: string;
+}
+export type EngineEvent =
+  | { type: "progress"; items: LiveProgress[]; totalSpeed: number }
+  | { type: "changed"; id: string; status: DownloadStatus; error: string | null }
+  | { type: "added"; id: string }
+  | { type: "removed"; id: string };

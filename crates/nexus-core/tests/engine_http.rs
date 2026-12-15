@@ -70,7 +70,8 @@ async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
     let cur = c.current.fetch_add(1, Ordering::SeqCst) + 1;
     c.max_parallel.fetch_max(cur, Ordering::SeqCst);
     let slice = &body[start..=end];
-    let slow = path.starts_with("/slow");
+    // /uneven: ilk parça hızlı, diğerleri yavaş → dinamik bölme tetiklenir.
+    let slow = path.starts_with("/slow") || (path.starts_with("/uneven") && start != 0);
     // /flaky: ilk 4 büyük aktarım ortasında bağlantı kopar.
     let drop_at = if path.starts_with("/flaky") && len > 1000 && c.flaky_hits.fetch_add(1, Ordering::SeqCst) < 4 { Some(len / 3) } else { None };
     let mut sent = 0;
@@ -354,4 +355,34 @@ async fn cancel_removes_temp_file() {
     wait_status(&eng, &d.id, &[DownloadStatus::Cancelled], 10).await;
     assert!(!e.root.join("data/temp").join(format!("{}.part", d.id)).exists());
     assert!(eng.db().get_segments(&d.id).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dynamic_split_survives_restart() {
+    let body = data(16 * 1024 * 1024);
+    let (base, _c) = server(body.clone()).await;
+    let e = env();
+    let id;
+    {
+        let eng = engine(&e, |s| s.connection.default_connections = 4);
+        let d = eng.add(new(format!("{base}/uneven/s.bin"))).await.unwrap();
+        id = d.id.clone();
+        // İlk parça bitip bölme yapılana kadar bekle.
+        let t = Instant::now();
+        loop {
+            if let Some(l) = eng.live(&id) { if l.segments.len() > 4 { break; } }
+            assert!(t.elapsed() < Duration::from_secs(20), "dinamik bölme gerçekleşmedi");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(1200)).await; // kontrol noktası yazılsın
+        eng.pause(&id).unwrap();
+        wait_status(&eng, &id, &[DownloadStatus::Paused], 10).await;
+        assert!(eng.db().get_segments(&id).unwrap().len() > 4, "bölünen parçalar veritabanına yazılmalı");
+    }
+    let eng = engine(&e, |_| {});
+    eng.start(&id).unwrap();
+    wait_status(&eng, &id, &[DownloadStatus::Completed, DownloadStatus::Failed], 60).await;
+    let d = eng.db().get_download(&id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
 }

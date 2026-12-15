@@ -370,10 +370,12 @@ impl Database {
     pub fn checkpoint_segments(&self, download_id: &str, segs: &[Segment], total_downloaded: u64) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        // Dinamik bölmede yeni parçalar oluşur: güncelle veya ekle.
         for s in segs {
             tx.execute(
-                "UPDATE download_segments SET downloaded=?3, status=?4, end_byte=?5 WHERE download_id=?1 AND idx=?2",
-                params![download_id, s.idx, s.downloaded as i64, s.status, s.end.map(|v| v as i64)],
+                "INSERT INTO download_segments (download_id,idx,start,end_byte,downloaded,status) VALUES (?1,?2,?3,?4,?5,?6)
+                 ON CONFLICT(download_id,idx) DO UPDATE SET end_byte=excluded.end_byte, downloaded=excluded.downloaded, status=excluded.status",
+                params![download_id, s.idx, s.start as i64, s.end.map(|v| v as i64), s.downloaded as i64, s.status],
             )?;
         }
         tx.execute(

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppInfo, Category, Download, ErrorLog, Queue, Settings, SiteRule, Stats } from "./types";
+import { listen } from "@tauri-apps/api/event";
+import type { AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, Settings, SiteRule, Stats } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -28,5 +29,22 @@ export const api = {
   listSiteRules: () => call<SiteRule[]>("list_site_rules"),
   addSiteRule: (pattern: string, action: string) => call<number>("add_site_rule", { pattern, action }),
   deleteSiteRule: (id: number) => call<void>("delete_site_rule", { id }),
+  probe: (url: string) => call<ProbeResult>("probe_url", { url, referrer: null }),
+  add: (request: NewDownload) => call<Download>("add_download", { request: { source: "manual", startPaused: false, ...request } }),
+  start: (id: string) => call<void>("start_download", { id }),
+  pause: (id: string) => call<void>("pause_download", { id }),
+  cancel: (id: string) => call<void>("cancel_download", { id }),
+  restart: (id: string) => call<void>("restart_download", { id }),
+  remove: (id: string, deleteFile: boolean) => call<void>("remove_download", { id, deleteFile }),
+  setLimit: (id: string, bytesPerSec: number) => call<void>("set_download_limit", { id, bytesPerSec }),
+  detail: (id: string) => call<DownloadDetail>("download_detail", { id }),
+  pauseAll: () => call<number>("pause_all"),
+  resumeAll: () => call<number>("resume_all"),
   recentErrors: (downloadId?: string) => call<ErrorLog[]>("recent_errors", { downloadId: downloadId ?? null }),
 };
+
+export function onEngine(cb: (e: EngineEvent) => void): () => void {
+  if (!inTauri) return () => {};
+  const p = listen<EngineEvent>("engine", (ev) => cb(ev.payload));
+  return () => { p.then((un) => un()); };
+}

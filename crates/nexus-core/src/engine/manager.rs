@@ -34,7 +34,7 @@ pub struct LiveProgress {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum EngineEvent {
     /// Her saniye aktif indirmelerin anlık durumu.
     Progress { items: Vec<LiveProgress>, total_speed: u64 },

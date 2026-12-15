@@ -1,17 +1,17 @@
 import { Plus, Search, Bell, Gauge, ClipboardPaste, Sun, Moon } from "lucide-react";
 import { speed } from "../lib/format";
 
-export function TopBar({ query, onQuery, totalSpeed, theme, onToggleTheme, engineReady }: {
+export function TopBar({ query, onQuery, totalSpeed, theme, onToggleTheme, onNew, onPaste, notice, onBell }: {
   query: string; onQuery: (q: string) => void; totalSpeed: number;
-  theme: "dark" | "light"; onToggleTheme: () => void; engineReady: boolean;
+  theme: "dark" | "light"; onToggleTheme: () => void; onNew: () => void; onPaste: () => void;
+  notice: number; onBell: () => void;
 }) {
-  const notReady = "İndirme motoru Aşama 2'de bağlanacak";
   return (
     <header className="flex items-center gap-3 border-b hairline px-6 py-3.5" style={{ background: "var(--surface)" }}>
-      <button className="btn btn-primary" disabled={!engineReady} title={engineReady ? "Yeni indirme ekle" : notReady}>
+      <button className="btn btn-primary" onClick={onNew} title="Yeni indirme ekle (Ctrl+N)">
         <Plus size={16} /> Yeni İndirme
       </button>
-      <button className="btn btn-ghost" disabled={!engineReady} title={engineReady ? "Panodaki URL'yi ekle" : notReady}>
+      <button className="btn btn-ghost" onClick={onPaste} title="Panodaki URL'yi ekle (Ctrl+V)">
         <ClipboardPaste size={16} /> URL Yapıştır
       </button>
       <div className="relative ml-2 max-w-md flex-1">
@@ -26,8 +26,9 @@ export function TopBar({ query, onQuery, totalSpeed, theme, onToggleTheme, engin
         <button className="btn btn-ghost !px-2.5" onClick={onToggleTheme} title="Temayı değiştir">
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </button>
-        <button className="btn btn-ghost !px-2.5" title="Bildirimler (bildirim yok)">
+        <button className="btn btn-ghost relative !px-2.5" title="Hata kayıtları" onClick={onBell}>
           <Bell size={16} />
+          {notice > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-bad px-1.5 text-[10px] font-bold text-white">{notice}</span>}
         </button>
       </div>
     </header>

@@ -287,6 +287,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
     d.completed_at = Some(chrono::Utc::now());
     d.error = None;
     ctx.db.update_download(&d)?;
+    ctx.db.replace_segments(&id, &[])?; // tamamlanınca parça kayıtlarına gerek yok
     ctx.db.add_history(&id, "completed", Some(&final_path.display().to_string()), 0)?;
     Ok(Outcome::Completed(d))
 }

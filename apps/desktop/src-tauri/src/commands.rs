@@ -1,6 +1,7 @@
 //! Arayüzün çağırdığı Tauri komutları. Hatalar kullanıcıya gösterilecek
 //! Türkçe metin olarak döner.
 
+use nexus_core::engine::{LiveProgress, ProbeResult};
 use nexus_core::models::*;
 use nexus_core::settings::Settings;
 use nexus_core::NexusError;
@@ -38,35 +39,36 @@ pub fn app_info(state: State<AppState>) -> CmdResult<AppInfo> {
         version: env!("CARGO_PKG_VERSION").into(),
         data_dir: state.data_dir.display().to_string(),
         db_path: state.db_path.display().to_string(),
-        schema_version: state.db.schema_version().map_err(ui)?,
-        default_download_dir: state.default_download_dir().display().to_string(),
+        schema_version: state.db().schema_version().map_err(ui)?,
+        default_download_dir: state.default_download_dir.display().to_string(),
         platform: std::env::consts::OS.into(),
     })
 }
 
 #[tauri::command]
 pub fn list_downloads(state: State<AppState>) -> CmdResult<Vec<Download>> {
-    state.db.list_downloads().map_err(ui)
+    state.db().list_downloads().map_err(ui)
 }
 
 #[tauri::command]
 pub fn get_stats(state: State<AppState>) -> CmdResult<Stats> {
-    state.db.stats().map_err(ui)
+    state.db().stats().map_err(ui)
 }
 
 #[tauri::command]
 pub fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
-    state.db.load_settings().map_err(ui)
+    state.db().load_settings().map_err(ui)
 }
 
 #[tauri::command]
 pub fn save_settings(state: State<AppState>, settings: Settings) -> CmdResult<Settings> {
-    state.db.save_settings(&settings).map_err(ui)
+    // Motor yeni zaman aşımı, proxy ve hız limitlerini hemen uygular.
+    state.engine.update_settings(&settings).map_err(ui)
 }
 
 #[tauri::command]
 pub fn list_categories(state: State<AppState>) -> CmdResult<Vec<Category>> {
-    state.db.list_categories().map_err(ui)
+    state.db().list_categories().map_err(ui)
 }
 
 #[tauri::command]
@@ -74,17 +76,17 @@ pub fn save_category(state: State<AppState>, category: Category) -> CmdResult<()
     if category.name.trim().is_empty() || category.folder.trim().is_empty() {
         return Err("Kategori adı ve klasörü boş olamaz.".into());
     }
-    state.db.upsert_category(&category).map_err(ui)
+    state.db().upsert_category(&category).map_err(ui)
 }
 
 #[tauri::command]
 pub fn delete_category(state: State<AppState>, id: String) -> CmdResult<()> {
-    state.db.delete_category(&id).map_err(ui)
+    state.db().delete_category(&id).map_err(ui)
 }
 
 #[tauri::command]
 pub fn list_queues(state: State<AppState>) -> CmdResult<Vec<Queue>> {
-    state.db.list_queues().map_err(ui)
+    state.db().list_queues().map_err(ui)
 }
 
 #[tauri::command]
@@ -97,7 +99,7 @@ pub fn save_queue(state: State<AppState>, queue: Queue) -> CmdResult<()> {
             return Err(format!("Geçersiz saat: {t} (SS:DD biçiminde olmalı)"));
         }
     }
-    state.db.upsert_queue(&queue).map_err(ui)
+    state.db().upsert_queue(&queue).map_err(ui)
 }
 
 fn chrono_like_hhmm(s: &str) -> Option<(u8, u8)> {
@@ -108,12 +110,12 @@ fn chrono_like_hhmm(s: &str) -> Option<(u8, u8)> {
 
 #[tauri::command]
 pub fn delete_queue(state: State<AppState>, id: String) -> CmdResult<()> {
-    state.db.delete_queue(&id).map_err(ui)
+    state.db().delete_queue(&id).map_err(ui)
 }
 
 #[tauri::command]
 pub fn list_site_rules(state: State<AppState>) -> CmdResult<Vec<SiteRule>> {
-    state.db.list_site_rules().map_err(ui)
+    state.db().list_site_rules().map_err(ui)
 }
 
 #[tauri::command]
@@ -125,15 +127,117 @@ pub fn add_site_rule(state: State<AppState>, pattern: String, action: String) ->
     if action != "exclude" && action != "force" {
         return Err("Geçersiz kural türü.".into());
     }
-    state.db.add_site_rule(p, &action).map_err(ui)
+    state.db().add_site_rule(p, &action).map_err(ui)
 }
 
 #[tauri::command]
 pub fn delete_site_rule(state: State<AppState>, id: i64) -> CmdResult<()> {
-    state.db.delete_site_rule(id).map_err(ui)
+    state.db().delete_site_rule(id).map_err(ui)
 }
 
 #[tauri::command]
 pub fn recent_errors(state: State<AppState>, download_id: Option<String>) -> CmdResult<Vec<ErrorLog>> {
-    state.db.errors_for(download_id.as_deref(), 200).map_err(ui)
+    state.db().errors_for(download_id.as_deref(), 200).map_err(ui)
+}
+
+// ---------------- indirme komutları ----------------
+
+#[tauri::command]
+pub async fn probe_url(state: State<'_, AppState>, url: String, referrer: Option<String>) -> CmdResult<ProbeResult> {
+    let engine = state.engine.clone();
+    engine.probe(&url, referrer.as_deref()).await.map_err(ui)
+}
+
+#[tauri::command]
+pub async fn add_download(state: State<'_, AppState>, request: NewDownload) -> CmdResult<Download> {
+    let engine = state.engine.clone();
+    engine.add(request).await.map_err(ui)
+}
+
+#[tauri::command]
+pub fn start_download(state: State<AppState>, id: String) -> CmdResult<()> {
+    state.engine.start(&id).map_err(ui)
+}
+
+#[tauri::command]
+pub fn pause_download(state: State<AppState>, id: String) -> CmdResult<()> {
+    state.engine.pause(&id).map_err(ui)
+}
+
+#[tauri::command]
+pub async fn cancel_download(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let engine = state.engine.clone();
+    engine.cancel(&id).await.map_err(ui)
+}
+
+#[tauri::command]
+pub async fn restart_download(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let engine = state.engine.clone();
+    engine.restart(&id).await.map_err(ui)
+}
+
+#[tauri::command]
+pub async fn remove_download(state: State<'_, AppState>, id: String, delete_file: bool) -> CmdResult<()> {
+    let engine = state.engine.clone();
+    engine.remove(&id, delete_file).await.map_err(ui)
+}
+
+#[tauri::command]
+pub fn set_download_limit(state: State<AppState>, id: String, bytes_per_sec: u64) -> CmdResult<()> {
+    state.engine.set_download_limit(&id, bytes_per_sec).map_err(ui)
+}
+
+#[tauri::command]
+pub fn pause_all(state: State<AppState>) -> CmdResult<u32> {
+    let mut n = 0;
+    for d in state.db().list_downloads().map_err(ui)? {
+        if d.status.is_active() || matches!(d.status, DownloadStatus::Queued) {
+            state.engine.pause(&d.id).map_err(ui)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+#[tauri::command]
+pub fn resume_all(state: State<AppState>) -> CmdResult<u32> {
+    let mut n = 0;
+    for d in state.db().list_downloads().map_err(ui)? {
+        if matches!(d.status, DownloadStatus::Paused | DownloadStatus::Failed) {
+            state.engine.start(&d.id).map_err(ui)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadDetail {
+    download: Download,
+    segments: Vec<Segment>,
+    history: Vec<HistoryEvent>,
+    errors: Vec<ErrorLog>,
+    live: Option<LiveProgress>,
+    full_path: String,
+}
+
+#[tauri::command]
+pub fn download_detail(state: State<AppState>, id: String) -> CmdResult<DownloadDetail> {
+    let db = state.db();
+    let download = db.get_download(&id).map_err(ui)?;
+    let live = state.engine.live(&id);
+    let segments = match &live {
+        Some(l) => l.segments.clone(),
+        None => db.get_segments(&id).map_err(ui)?,
+    };
+    let full_path = std::path::Path::new(&download.save_dir).join(&download.file_name).display().to_string();
+    Ok(DownloadDetail {
+        segments,
+        history: db.history_for(&id).map_err(ui)?,
+        errors: db.errors_for(Some(&id), 200).map_err(ui)?,
+        live,
+        full_path,
+        download,
+    })
 }

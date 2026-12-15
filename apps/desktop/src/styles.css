@@ -19,6 +19,7 @@
 
 /* Yüzey renkleri temaya göre değişir; bileşenler yalnızca bu değişkenleri kullanır. */
 :root {
+  color-scheme: light;
   --bg: #f4f6fb;
   --surface: #ffffff;
   --surface-2: #eef1f8;
@@ -27,6 +28,7 @@
   --muted: #5b6b8a;
 }
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #060d1f;
   --surface: #0b1630;
   --surface-2: #0f1d3d;
@@ -70,3 +72,7 @@ input, textarea, select { user-select: text; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+
+select.field option { background: var(--surface); color: var(--text); }
+.sticky-actions { position: sticky; right: 0; background: linear-gradient(90deg, transparent, var(--surface) 18px); }
+tr:hover .sticky-actions { background: linear-gradient(90deg, transparent, var(--surface-2) 18px); }

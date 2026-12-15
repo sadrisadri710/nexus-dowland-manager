@@ -1,11 +1,14 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use nexus_core::db::Database;
+use nexus_core::engine::Engine;
 
 pub struct AppState {
-    pub db: Database,
+    pub engine: Arc<Engine>,
     pub data_dir: PathBuf,
     pub db_path: PathBuf,
+    pub default_download_dir: PathBuf,
 }
 
 impl AppState {
@@ -14,11 +17,12 @@ impl AppState {
         let db_path = data_dir.join("nexus.db");
         let db = Database::open(&db_path)?;
         tracing::info!("veritabanı: {}", db_path.display());
-        Ok(Self { db, data_dir, db_path })
+        let default_download_dir = dirs::download_dir().unwrap_or_else(|| data_dir.join("Downloads"));
+        let engine = Engine::new(db, data_dir.clone(), default_download_dir.clone())?;
+        Ok(Self { engine, data_dir, db_path, default_download_dir })
     }
 
-    /// Ayarlarda boş bırakılmışsa sistemin İndirilenler klasörü.
-    pub fn default_download_dir(&self) -> PathBuf {
-        dirs::download_dir().unwrap_or_else(|| self.data_dir.join("Downloads"))
+    pub fn db(&self) -> &Database {
+        self.engine.db()
     }
 }
