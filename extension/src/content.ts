@@ -144,4 +144,10 @@ scan();
 let scanTimer: ReturnType<typeof setTimeout> | undefined;
 new MutationObserver(() => { clearTimeout(scanTimer); scanTimer = setTimeout(scan, 500); }).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener("loadedmetadata", scan, true);
+// Alt + tıklama: bu bağlantıyı yakalama, Chrome indirsin.
+document.addEventListener("click", (e) => {
+  if (!e.altKey) return;
+  const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+  if (a?.href) chrome.runtime.sendMessage({ type: "bypass-next", url: a.href }).catch(() => {});
+}, true);
 chrome.runtime.sendMessage({ type: "get-media" }).then((l: MediaItem[]) => { if (l?.length) showButton(l.length); }).catch(() => {});

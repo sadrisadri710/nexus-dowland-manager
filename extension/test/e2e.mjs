@@ -47,8 +47,8 @@ const zip = Buffer.alloc(200 * 1024, 7);
 const server = http.createServer((req, res) => {
   if (req.url === "/") {
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a><video id="v" src="/media/klip.mp4" muted></video></body></html>`);
-  } else if (req.url === "/files/rapor.zip") {
+    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a> <a id="dl2" href="/files/ozel.zip">ozel</a><video id="v" src="/media/klip.mp4" muted></video></body></html>`);
+  } else if (req.url === "/files/rapor.zip" || req.url === "/files/ozel.zip") {
     res.setHeader("content-type", "application/zip");
     res.setHeader("content-length", zip.length);
     res.end(zip);
@@ -90,6 +90,16 @@ try {
   const dlDir = path.join(os.homedir(), "Downloads");
   const leaked = fs.existsSync(path.join(dlDir, "rapor.zip"));
   check("Chrome dosyayı ayrıca indirmedi", !leaked);
+
+  // Alt + tıklama: yakalanmamalı, Chrome kendisi indirmeli.
+  await page.keyboard.down("Alt");
+  await page.click("#dl2");
+  await page.keyboard.up("Alt");
+  await sleep(3000);
+  const sentAlt = fs.readFileSync(log, "utf8").includes("/files/ozel.zip");
+  const altFile = path.join(dlDir, "ozel.zip");
+  check("Alt+tıklama yakalanmadı, Chrome indirdi", !sentAlt && fs.existsSync(altFile), `gönderildi=${sentAlt}`);
+  fs.rmSync(altFile, { force: true });
 
   // Popup: durum ve aktif indirme sayısı
   const popup = await browser.newPage();

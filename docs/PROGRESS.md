@@ -60,11 +60,23 @@
 - Gerçek uçtan uca test: Chrome → host → uygulama → indirme tamamlandı, Chrome'da çift dosya oluşmadı, sunucuya çerez iletildi.
 - HLS (şifresiz, VOD) indirme ve birleştirme.
 
-## Aşama 7 — Paketleme (devam ediyor)
-- Uygulama ilk açılışta ve kurulumda (`--register-native-host`) host manifestini yazar; Windows'ta Chrome/Edge/Brave/Chromium için HKCU kayıtları. Kaldırıcı kayıtları siler.
-- `nexus-host.exe` kurulum paketine `externalBin` olarak eklenir. CI NSIS ve MSI üretir.
+## Aşama 6 — Test ✅
+- Windows 11 (kullanıcının bilgisayarı), `v0.1.0-test.1`: sessiz kurulum, HKCU tarayıcı kayıtları (Chrome/Edge/Brave/Chromium), host `hello`/`open_app`, 10 MB gerçek indirme (SHA-256 eşleşti), tek kopya kilidi, zorla kapatma sonrası veritabanı.
+- Chrome 158 + uzantı: bağlantı yakalama (nodejs.org 32 MB zip, SHA-256 resmi değerle aynı), Chrome indirmesi iptal edildi, sağ tık menüsü, video düğmesi ve MP4 indirme.
+- 100 MB: %31'de duraklat/sürdür; %70'te `taskkill /F`, yeniden açılışta kaldığı yerden devam, son dosya SHA-256 eşleşti. Sunucu 429 ile bağlantı sınırladığında otomatik yeniden deneme.
+- Bulunan ve düzeltilen hatalar: uygulamanın host borularını miras alması; "Son 7 gün" grafiğinin UTC kullanması; sürdürülen indirmede durumun "Bilgi alınıyor"da kalması.
+
+## Aşama 7 — Paketleme ✅ (imzalama hariç)
+- NSIS (.exe) ve MSI (tr-TR, en-US) kurulum; `nexus-host.exe` pakete dahil; kurulumda `--register-native-host` ile tarayıcı kaydı, kaldırmada temizlik.
+- `v*` etiketinde CI, kurulum dosyalarını ve uzantı zip'ini GitHub Release'e yükler.
+- Güncelleme altyapısı: uygulama açılışta GitHub Releases'ı denetler, yeni sürüm varsa kurulum bağlantısını gösterir (Ayarlar → Hakkında'dan elle de). Kurulum imzasız olduğu için sessiz otomatik kurulum bilerek yapılmıyor.
+- Ayar yedekleme/geri yükleme (proxy parolası hariç).
+- Belgeler: `docs/KURULUM.md`, `docs/KULLANIM.md`.
+- Uzantı: Alt + tıklama ile yakalamayı tek seferlik atlama.
 
 ### Bilinen eksikler
+- Kod imzalama sertifikası yok (SmartScreen uyarısı). Chrome Web Mağazası yayını yapılmadı (geliştirici modunda yükleme).
 - FTP ve DASH indirme yok; blob/MSE akışları algılanamaz (Chrome kısıtı); POST ile başlayan indirmeler aktarılamayabilir.
 - Çerezler yalnızca bellekte tutulduğu için oturum gerektiren bir indirme, uygulama yeniden açıldıktan sonra devam edemeyebilir.
-- Tepsi, Windows bildirimleri, otomatik başlatma, uyku/kapatma: Windows üzerinde test edilecek (Aşama 6).
+- İngilizce arayüz çevirisi kısmi. Firefox desteği yok (gelecek sürüm).
+- Windows'ta henüz elle denenmeyenler: MSI kurulumu, kaldırma, tepsi menüsü, uyku/kapatma eylemleri, Edge.

@@ -18,6 +18,10 @@ pub struct GeneralSettings {
     pub notify_on_error: bool,
     /// İndirme sürerken bilgisayarın uykuya geçmesini engelle.
     pub prevent_sleep: bool,
+    /// Açılışta yeni sürüm denetle.
+    pub check_updates: bool,
+    /// Test (ön) sürümlerini de öner.
+    pub include_prerelease: bool,
 }
 impl Default for GeneralSettings {
     fn default() -> Self {
@@ -31,6 +35,8 @@ impl Default for GeneralSettings {
             notify_on_complete: true,
             notify_on_error: true,
             prevent_sleep: true,
+            check_updates: true,
+            include_prerelease: true,
         }
     }
 }

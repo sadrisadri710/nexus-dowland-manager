@@ -12,5 +12,6 @@ pub mod ipc;
 pub mod models;
 pub mod secrets;
 pub mod settings;
+pub mod update;
 
 pub use error::{NexusError, Result};

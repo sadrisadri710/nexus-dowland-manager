@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MonitorX, Pause, Play } from "lucide-react";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DetailDialog } from "./components/DetailDialog";
 import { NewDownloadDialog } from "./components/NewDownloadDialog";
 import { Modal } from "./components/Modal";
@@ -17,7 +17,7 @@ import { Scheduler } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/SettingsPage";
 import { api, inTauri, onAfterDone, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
 import { setLanguage, t } from "./lib/i18n";
-import type { AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
+import type { UpdateInfo, AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
 const FILTERS: Partial<Record<View, (d: Download) => boolean>> = {
   all: () => true,
@@ -40,6 +40,7 @@ export default function App() {
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [queues, setQueues] = useState<Queue[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +67,14 @@ export default function App() {
   }, []);
 
   useEffect(() => { if (inTauri) reload(); }, [reload]);
+
+  // Açılışta bir kez güncelleme denetimi (ayarlardan kapatılabilir). Hata sessizce yok sayılır.
+  const updateChecked = useRef(false);
+  useEffect(() => {
+    if (!settings || updateChecked.current || !settings.general.checkUpdates) return;
+    updateChecked.current = true;
+    api.checkUpdate(settings.general.includePrerelease).then((u) => { if (u.available) setUpdate(u); }).catch(() => {});
+  }, [settings]);
 
   // Motor olayları: canlı ilerleme ve durum değişiklikleri.
   const reloadTimer = useRef<number | null>(null);
@@ -197,6 +206,15 @@ export default function App() {
           onNew={() => setNewUrl("")} onPaste={pasteUrl}
           notice={unseenErrors} onBell={() => { setUnseenErrors(0); setView("history"); }} />
         <main className="flex-1 overflow-y-auto px-6 py-6">
+          {update && (
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-[13px]" style={{ borderColor: "var(--color-accent)" }}>
+              <span>Yeni sürüm hazır: <b>v{update.latest}</b> (kullandığınız: v{update.current})</span>
+              <span className="flex-1" />
+              {update.installerUrl && <button className="btn btn-primary" onClick={() => openUrl(update.installerUrl!).catch((e) => flash(String(e)))}>Kurulumu indir</button>}
+              {update.pageUrl && <button className="btn btn-ghost" onClick={() => openUrl(update.pageUrl!).catch((e) => flash(String(e)))}>Sürüm notları</button>}
+              <button className="btn btn-ghost" onClick={() => setUpdate(null)}>Kapat</button>
+            </div>
+          )}
           {error && <div className="mb-4 rounded-lg border px-4 py-3 text-[13px] text-bad" style={{ borderColor: "var(--color-bad)" }}>{error}</div>}
           <div key={view} className="fade-in">{content}</div>
         </main>

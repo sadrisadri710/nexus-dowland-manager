@@ -38,6 +38,13 @@ function updateBadge(tabId: number, n: number) {
 
 // Uygulamaya aktarılamayan ve Chrome'a geri verilen indirmeler tekrar yakalanmasın.
 const passThrough = new Set<string>();
+/** Alt tuşuyla tıklanan bağlantılar: kullanıcı bu kez Chrome'un indirmesini istiyor (10 sn geçerli). */
+const bypass = new Map<string, number>();
+function consumeBypass(...urls: (string | undefined)[]): boolean {
+  const now = Date.now();
+  for (const [u, t] of bypass) if (now - t > 10_000) bypass.delete(u);
+  return urls.some((u) => u != null && bypass.delete(u));
+}
 const confirmations = new Map<number, (choice: "nexus" | "chrome") => void>();
 
 async function askUser(item: chrome.downloads.DownloadItem): Promise<"nexus" | "chrome"> {
@@ -52,6 +59,7 @@ async function askUser(item: chrome.downloads.DownloadItem): Promise<"nexus" | "
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (passThrough.delete(url) || item.state !== "in_progress") return;
+  if (consumeBypass(item.url, item.finalUrl)) return;
   const s = await loadSettings();
   const decision = shouldCapture(s, {
     url: item.url, finalUrl: item.finalUrl, filename: item.filename, mime: item.mime,
@@ -203,7 +211,8 @@ export type BgMessage =
   | { type: "download-media"; url: string; title?: string; kind: string; tabId?: number }
   | { type: "page-media"; items: { url: string; title?: string; resolution?: string; mime?: string }[] }
   | { type: "confirm-choice"; id: number; choice: "nexus" | "chrome" }
-  | { type: "reconnect" };
+  | { type: "reconnect" }
+  | { type: "bypass-next"; url: string };
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
   (async () => {
@@ -224,6 +233,10 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
       }
       case "open-app":
         try { await native.request({ type: "open_app" }); return { ok: true }; } catch (e) { return { ok: false, error: (e as Error).message }; }
+      case "bypass-next": {
+        bypass.set(msg.url, Date.now());
+        return { ok: true };
+      }
       case "get-media": {
         const tabId = msg.tabId ?? sender.tab?.id;
         return tabId == null ? [] : getMedia(tabId);

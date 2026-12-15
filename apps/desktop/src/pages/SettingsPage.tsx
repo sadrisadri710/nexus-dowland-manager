@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import type { AppInfo, Settings, SiteRule } from "../lib/types";
+import type { AppInfo, Settings, SiteRule, UpdateInfo } from "../lib/types";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
 import { ErrorNote, Field, PageHeader, Toggle } from "../components/ui";
 
@@ -16,6 +17,8 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
   const [s, setS] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+  const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const [checking, setChecking] = useState(false);
   const [rules, setRules] = useState<SiteRule[]>([]);
   const [proxyPass, setProxyPass] = useState("");
   const [proxyMsg, setProxyMsg] = useState<string | null>(null);
@@ -83,6 +86,8 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
             <Toggle checked={s.general.notifications} onChange={(v) => set("general", { notifications: v })} label="Bildirimler" />
             <Toggle checked={s.general.notifyOnComplete} onChange={(v) => set("general", { notifyOnComplete: v })} label="İndirme bitince bildir" />
             <Toggle checked={s.general.notifyOnError} onChange={(v) => set("general", { notifyOnError: v })} label="Hata olunca bildir" />
+            <Toggle checked={s.general.checkUpdates} onChange={(v) => set("general", { checkUpdates: v })} label="Açılışta güncellemeleri denetle" />
+            <Toggle checked={s.general.includePrerelease} onChange={(v) => set("general", { includePrerelease: v })} label="Test sürümlerini de öner" hint="Yeni özellikleri erken alırsınız; daha az denenmiş olabilir" />
           </>}
           {tab === "connection" && <>
             <Field label="Varsayılan bağlantı sayısı" hint="Her sunucu çok bağlantıda hızlanmaz; bazı sunucular bağlantı sayısını sınırlar.">
@@ -195,6 +200,18 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
               <div className="muted">Veri klasörü: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dataDir}</span></div>
               <div className="muted">Veritabanı: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dbPath}</span> (şema v{info.schemaVersion})</div>
               <div className="muted">Platform: {info.platform}</div>
+              <div className="flex flex-wrap items-center gap-2 pt-3">
+                <button className="btn btn-ghost" disabled={checking} onClick={() => {
+                  setChecking(true); setError(null);
+                  api.checkUpdate(s.general.includePrerelease).then(setUpd).catch((e) => setError(e.message)).finally(() => setChecking(false));
+                }}>{checking ? "Denetleniyor…" : "Güncellemeleri denetle"}</button>
+                {upd && !upd.available && <span className="muted">En güncel sürümü kullanıyorsunuz{upd.latest ? ` (yayındaki en yeni: v${upd.latest})` : ""}.</span>}
+                {upd?.available && <>
+                  <span>Yeni sürüm: <b>v{upd.latest}</b></span>
+                  {upd.installerUrl && <button className="btn btn-primary" onClick={() => openUrl(upd.installerUrl!)}>Kurulumu indir</button>}
+                  {upd.pageUrl && <button className="btn btn-ghost" onClick={() => openUrl(upd.pageUrl!)}>Sürüm notları</button>}
+                </>}
+              </div>
               <div className="flex gap-2 pt-4">
                 <button className="btn btn-ghost" onClick={async () => {
                   const p = await saveDialog({ defaultPath: "nexus-yedek.json", filters: [{ name: "Nexus yedeği", extensions: ["json"] }] });

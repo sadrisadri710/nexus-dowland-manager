@@ -35,7 +35,7 @@ export interface Stats {
 export interface Settings {
   general: {
     launchOnStartup: boolean; runInTray: boolean; closeToTray: boolean; language: string;
-    theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean;
+    theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean; checkUpdates: boolean; includePrerelease: boolean;
   };
   connection: {
     defaultConnections: number; maxConcurrentDownloads: number; timeoutSecs: number;
@@ -80,3 +80,8 @@ export type EngineEvent =
 
 export interface Schedule { id: number; action: "start_queue" | "stop_queue" | "start_download" | "pause_all"; targetId: string | null; at: string; days: number[]; enabled: boolean; lastRun: string | null; }
 export type AfterDone = "none" | "quit" | "sleep" | "shutdown";
+
+export interface UpdateInfo {
+  current: string; latest: string | null; available: boolean;
+  pageUrl: string | null; installerUrl: string | null; notes: string | null; publishedAt: string | null;
+}

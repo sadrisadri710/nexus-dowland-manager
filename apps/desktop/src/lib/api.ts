@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, Settings, SiteRule, Stats } from "./types";
+import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, Settings, SiteRule, Stats, UpdateInfo } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -16,6 +16,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
+  checkUpdate: (includePrerelease: boolean) => call<UpdateInfo>("check_update", { includePrerelease }),
   listDownloads: () => call<Download[]>("list_downloads"),
   stats: () => call<Stats>("get_stats"),
   getSettings: () => call<Settings>("get_settings"),

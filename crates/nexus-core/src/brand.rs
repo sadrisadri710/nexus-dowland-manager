@@ -11,6 +11,9 @@ pub struct Brand {
     /// Native host'a bağlanmasına izin verilen uzantı kimlikleri (geliştirici + Web Mağazası).
     #[serde(default)]
     pub extension_ids: Vec<String>,
+    /// Güncellemelerin denetlendiği GitHub deposu ("sahip/depo"). Boşsa denetim kapalı.
+    #[serde(default)]
+    pub update_repo: String,
 }
 
 const BRAND_JSON: &str = include_str!("../../../config/brand.json");

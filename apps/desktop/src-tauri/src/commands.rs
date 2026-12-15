@@ -36,7 +36,7 @@ pub fn app_info(state: State<AppState>) -> CmdResult<AppInfo> {
     Ok(AppInfo {
         product_name: b.product_name,
         short_name: b.short_name,
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: nexus_core::update::current_version(),
         data_dir: state.data_dir.display().to_string(),
         db_path: state.db_path.display().to_string(),
         schema_version: state.db().schema_version().map_err(ui)?,
@@ -373,4 +373,14 @@ pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAd
         token: token.clone(), url: r.url.clone(), file_name: r.file_name.clone(), referrer: r.referrer.clone(),
         source: r.source.clone(), media_kind: r.media_kind.clone(), start_paused: r.start_paused,
     }).collect()
+}
+
+/// GitHub Releases üzerinden yeni sürüm denetimi.
+#[tauri::command]
+pub async fn check_update(include_prerelease: bool) -> CmdResult<nexus_core::update::UpdateInfo> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    nexus_core::update::check(&client, include_prerelease).await.map_err(ui)
 }

@@ -160,6 +160,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::check_update,
             commands::list_downloads,
             commands::get_stats,
             commands::get_settings,
