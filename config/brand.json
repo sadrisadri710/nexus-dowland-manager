@@ -1,0 +1,15 @@
+{
+  "productName": "Nexus Download Manager",
+  "shortName": "Nexus DM",
+  "identifier": "com.nexusdm.app",
+  "nativeHostName": "com.nexusdm.host",
+  "website": "",
+  "colors": {
+    "primary": "#0B1630",
+    "accent": "#22D3C5",
+    "secondary": "#8B5CF6",
+    "success": "#22C55E",
+    "error": "#EF4444",
+    "pending": "#F59E0B"
+  }
+}

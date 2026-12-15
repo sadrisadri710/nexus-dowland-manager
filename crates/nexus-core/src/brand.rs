@@ -1,0 +1,17 @@
+use serde::{Deserialize, Serialize};
+
+/// Ürün kimliği. Ad değişikliği için yalnızca `config/brand.json` düzenlenir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Brand {
+    pub product_name: String,
+    pub short_name: String,
+    pub identifier: String,
+    pub native_host_name: String,
+}
+
+const BRAND_JSON: &str = include_str!("../../../config/brand.json");
+
+pub fn brand() -> Brand {
+    serde_json::from_str(BRAND_JSON).expect("config/brand.json geçerli olmalı")
+}

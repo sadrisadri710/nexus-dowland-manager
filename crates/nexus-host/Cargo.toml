@@ -1,0 +1,9 @@
+[package]
+name = "nexus-host"
+version.workspace = true
+edition.workspace = true
+description = "Chrome Native Messaging köprüsü (Aşama 5'te tamamlanacak)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

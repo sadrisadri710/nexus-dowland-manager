@@ -1,0 +1,13 @@
+//! Nexus Download Manager çekirdek kütüphanesi.
+//!
+//! Bu crate arayüzden bağımsızdır: masaüstü uygulaması (Tauri), Native Messaging
+//! köprüsü ve testler aynı kodu kullanır.
+
+pub mod brand;
+pub mod categories;
+pub mod db;
+pub mod error;
+pub mod models;
+pub mod settings;
+
+pub use error::{NexusError, Result};
