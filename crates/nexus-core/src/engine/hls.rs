@@ -125,6 +125,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
     d.status = DownloadStatus::Downloading;
     d.resumable = true;
     ctx.db.update_download(&d)?;
+    (ctx.on_started)();
 
     let dir = ctx.cfg.temp_dir.join(format!("{id}.hls"));
     tokio::fs::create_dir_all(&dir).await?;

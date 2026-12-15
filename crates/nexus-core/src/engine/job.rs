@@ -119,6 +119,8 @@ pub struct JobCtx {
     pub reason: Arc<AtomicU8>,
     pub progress: Arc<Progress>,
     pub cfg: JobConfig,
+    /// Bilgi alma bitip indirme başladığında arayüze haber verir.
+    pub on_started: Arc<dyn Fn() + Send + Sync>,
 }
 
 pub enum Outcome {
@@ -219,6 +221,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         ctx.db.add_history(&id, "resumed", Some(&format!("{} bayt indirilmişti", segs.iter().map(|s| s.downloaded).sum::<u64>())), 0)?;
     }
     ctx.db.update_download(&d)?;
+    (ctx.on_started)();
 
     {
         let mut live = ctx.progress.segments.lock().unwrap();

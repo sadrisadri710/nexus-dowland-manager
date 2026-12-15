@@ -575,7 +575,15 @@ impl Engine {
             act.insert(d.id.clone(), active.clone());
         }
         let s = self.settings();
+        let notify = {
+            let events = self.events.clone();
+            let id = d.id.clone();
+            Arc::new(move || {
+                let _ = events.send(EngineEvent::Changed { id: id.clone(), status: DownloadStatus::Downloading, error: None });
+            })
+        };
         let ctx = Arc::new(JobCtx {
+            on_started: notify,
             client: self.client.read().unwrap().clone(),
             headers: self.extra_headers.lock().unwrap().get(&d.id).cloned().unwrap_or_default(),
             db: self.db.clone(),
