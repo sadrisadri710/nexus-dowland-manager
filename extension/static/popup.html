@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><link rel="stylesheet" href="ui.css">
+<style>
+ body { width: 340px; padding: 12px; }
+ .head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+ .head img { width: 28px; height: 28px; }
+ .stats { display:grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+ .stat b { display:block; font-size: 17px; margin-top: 2px; }
+ ul { list-style:none; padding:0; margin:0; }
+ li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid var(--b); }
+ li span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+</style></head>
+<body>
+ <div class="head"><img src="icons/48.png" alt=""><div><h1>Nexus Download Manager</h1><div class="row muted"><span id="dot" class="dot"></span><span id="state">Kontrol ediliyor…</span></div></div></div>
+ <div id="help" class="card muted" style="display:none;margin-bottom:10px"></div>
+ <div class="stats">
+  <div class="card stat"><span class="muted">Aktif indirme</span><b id="active">—</b></div>
+  <div class="card stat"><span class="muted">Toplam hız</span><b id="speed">—</b></div>
+ </div>
+ <div class="card" style="margin-bottom:10px">
+  <h2>Yeni adres ekle</h2>
+  <div class="row"><input id="url" type="text" placeholder="https://…"><button id="add" class="btn primary">Ekle</button></div>
+  <div id="addMsg" class="muted" style="margin-top:6px"></div>
+ </div>
+ <div class="card" style="margin-bottom:10px"><h2>Son indirmeler</h2><ul id="recent"><li class="muted">—</li></ul></div>
+ <div class="row" style="justify-content:space-between">
+  <button id="open" class="btn">Uygulamayı aç</button>
+  <label class="row muted"><input id="capture" type="checkbox"> Yakalama</label>
+  <button id="opts" class="btn">Ayarlar</button>
+ </div>
+ <script type="module" src="popup.js"></script>
+</body></html>

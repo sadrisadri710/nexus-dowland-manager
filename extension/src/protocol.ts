@@ -1,0 +1,43 @@
+// Uzantı ↔ native host ↔ masaüstü uygulaması mesaj sözleşmesi.
+// Chrome → host mesajları en fazla 4 MB, host → Chrome en fazla 1 MB olabilir.
+
+export const PROTOCOL_VERSION = 1;
+
+export interface AddRequest {
+  type: "add";
+  url: string;
+  fileName?: string | null;
+  referrer?: string | null;
+  /** Yalnızca bu indirme için; uygulama bunu diske yazmaz. */
+  cookies?: string | null;
+  userAgent?: string | null;
+  startPaused?: boolean;
+  queueId?: string | null;
+  /** "browser" | "context_menu" | "video" | "popup" */
+  source: string;
+  /** Ekle penceresi gösterilsin mi (kullanıcı onayı masaüstünde) */
+  interactive?: boolean;
+  mediaKind?: "file" | "hls" | "dash" | null;
+}
+
+export type HostRequest =
+  | { type: "hello"; protocol: number; browser: string; extensionVersion: string }
+  | { type: "ping" }
+  | AddRequest
+  | { type: "status" }
+  | { type: "open_app" };
+
+export interface StatusResponse {
+  type: "status";
+  active: number;
+  queued: number;
+  totalSpeed: number;
+  recent: { id: string; fileName: string; status: string; totalSize: number | null; downloaded: number }[];
+}
+
+export type HostResponse =
+  | { id: number; type: "pong" | "hello"; version: string; appRunning?: boolean }
+  | { id: number; type: "added"; downloadId: string; fileName: string }
+  | ({ id: number } & StatusResponse)
+  | { id: number; type: "ok" }
+  | { id: number; type: "error"; code?: string; message: string };

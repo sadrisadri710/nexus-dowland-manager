@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_SETTINGS, extensionOf, hostMatches, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "../src/rules.ts";
+
+test("URL doğrulama", () => {
+  assert.ok(validUrl("https://ornek.com/a.zip"));
+  assert.equal(validUrl("javascript:alert(1)"), null);
+  assert.equal(validUrl("blob:https://x.com/123"), null);
+  assert.equal(validUrl("data:text/plain,abc"), null);
+  assert.equal(validUrl("https://intranet/a.zip"), null);
+  assert.ok(validUrl("http://localhost:8080/a.zip"));
+});
+
+test("seçili metinden URL", () => {
+  assert.equal(urlFromSelection("  (https://ornek.com/dosya.zip).  ")?.href, "https://ornek.com/dosya.zip");
+  assert.equal(urlFromSelection("www.ornek.com/a.pdf")?.href, "https://www.ornek.com/a.pdf");
+  assert.equal(urlFromSelection("merhaba dünya"), null);
+});
+
+test("uzantı", () => {
+  assert.equal(extensionOf("https://x.com/a/B.ZIP?x=1"), "zip");
+  assert.equal(extensionOf("C:\\Users\\a\\Downloads\\kurulum.exe"), "exe");
+  assert.equal(extensionOf("https://x.com/download"), null);
+});
+
+test("site eşleştirme", () => {
+  assert.ok(hostMatches("cdn.ornek.com", "ornek.com"));
+  assert.ok(hostMatches("ornek.com", "ornek.com"));
+  assert.ok(!hostMatches("kotuornek.com", "ornek.com"));
+  assert.ok(hostMatches("a.ornek.com", "*.ornek.com"));
+  assert.ok(!hostMatches("ornek.com", "*.ornek.com"));
+});
+
+test("yakalama kararı", () => {
+  const s = { ...DEFAULT_SETTINGS };
+  assert.ok(shouldCapture(s, { url: "https://x.com/a.zip" }).capture);
+  assert.ok(!shouldCapture(s, { url: "https://x.com/a.txt" }).capture);
+  assert.ok(!shouldCapture({ ...s, captureEnabled: false }, { url: "https://x.com/a.zip" }).capture);
+  assert.ok(!shouldCapture({ ...s, excludedSites: ["x.com"] }, { url: "https://cdn.x.com/a.zip" }).capture);
+  assert.ok(!shouldCapture(s, { url: "https://y.com/a.zip", pageUrl: "https://x.com" }).capture === false);
+  assert.ok(!shouldCapture({ ...s, excludedSites: ["x.com"] }, { url: "https://y.com/a.zip", pageUrl: "https://x.com/" }).capture);
+  assert.ok(shouldCapture({ ...s, forcedSites: ["files.com"] }, { url: "https://files.com/get?id=5" }).capture);
+  assert.ok(!shouldCapture({ ...s, minSizeKb: 100 }, { url: "https://x.com/a.zip", fileSize: 1000 }).capture);
+  assert.ok(shouldCapture(s, { url: "https://x.com/get?id=1", filename: "C:\\D\\rapor.pdf" }).capture);
+  assert.ok(!shouldCapture(s, { url: "blob:https://x.com/1" }).capture);
+});
+
+test("medya türü", () => {
+  assert.equal(mediaKindFrom("video/mp4", "https://x.com/v"), "file");
+  assert.equal(mediaKindFrom("application/vnd.apple.mpegurl", "https://x.com/p"), "hls");
+  assert.equal(mediaKindFrom(undefined, "https://x.com/m.mpd"), "dash");
+  assert.equal(mediaKindFrom("video/mp2t", "https://x.com/seg1.ts"), null);
+  assert.equal(mediaKindFrom("text/html", "https://x.com/"), null);
+});
+
+test("HLS ana liste ve DRM", () => {
+  const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080\nhd/index.m3u8\n";
+  const h = parseM3u8(master, "https://cdn.x.com/v/master.m3u8");
+  assert.ok(h.master);
+  assert.equal(h.variants[0].resolution, "1920x1080");
+  assert.equal(h.variants[0].url, "https://cdn.x.com/v/hd/index.m3u8");
+  assert.ok(!h.drm);
+  assert.ok(parseM3u8('#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"\n', "https://x.com/").drm);
+  const aes = parseM3u8('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n', "https://x.com/");
+  assert.ok(aes.encrypted && !aes.drm);
+});
+
+test("DASH DRM", () => {
+  assert.ok(parseMpd('<MPD><AdaptationSet><ContentProtection schemeIdUri="urn:uuid:edef8ba9"/></AdaptationSet></MPD>').drm);
+  const d = parseMpd('<MPD><Representation id="1" bandwidth="500000" height="720" mimeType="video/mp4"/></MPD>');
+  assert.ok(!d.drm);
+  assert.equal(d.representations[0].height, 720);
+});

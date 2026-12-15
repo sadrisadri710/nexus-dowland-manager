@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "Nexus Download Manager",
+  "short_name": "Nexus DM",
+  "version": "0.1.0",
+  "description": "İndirmeleri Nexus Download Manager masaüstü uygulamasına aktarır; sayfadaki videoları algılar.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlZOdPP34KWSF34eSct0eWpr5QH29XKFmpWOqPYap5gvvnRJhz2p0X/K+S6D9ztMZq+KnwO6QGYIrBvQHWRNYUcY+OsNCMjC6zW+4Hown+R8drebyD7TW003KI9MUW0/0NLxMgqZRTrMx7+A7gV4QCyDAW4X/O5xbJNTobVWuq891e+Zz7ECUjbm7rjb63v+DPZV8uKl5h308SE2wt5WEUQWmlj7WxWynv6dPO7Q2v+S/bNDo35jvOFifreYd0xPp+l6G8k0i099kA6AghxpU9JJiAcdSLbyMKMa4F++bnSPVN9Zts5M1WWU25jdcTfxMf7a53P13eIr3a50d2vsHzwIDAQAB",
+  "default_locale": "tr",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Nexus Download Manager"
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "downloads",
+    "contextMenus",
+    "storage",
+    "nativeMessaging",
+    "webRequest",
+    "cookies",
+    "scripting",
+    "notifications",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+// Gerçek Chrome ile uçtan uca test: uzantıyı yükler, sahte bir native host kaydeder,
+// yerel bir web sunucusundaki dosya bağlantısına tıklar ve videoyu algılar.
+// Kullanım: node test/e2e.mjs <chrome-yolu> [host-komutu]
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import puppeteer from "puppeteer-core";
+
+const chromePath = process.argv[2];
+const hostCmd = process.argv[3]; // verilmezse sahte Python host kullanılır
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-e2e-"));
+const log = path.join(work, "host.log");
+const extId = fs.readFileSync(new URL("../extension-id.txt", import.meta.url), "utf8").trim();
+
+let hostPath = hostCmd;
+if (!hostPath) {
+  hostPath = path.join(work, "host.py");
+  fs.writeFileSync(hostPath, `#!/usr/bin/env python3
+import sys, json, struct
+log = open(${JSON.stringify(log)}, "a")
+while True:
+    h = sys.stdin.buffer.read(4)
+    if len(h) < 4: break
+    msg = json.loads(sys.stdin.buffer.read(struct.unpack("=I", h)[0]))
+    log.write(json.dumps(msg) + "\\n"); log.flush()
+    t = msg.get("type")
+    if t == "hello": r = {"type": "hello", "version": "test"}
+    elif t == "status": r = {"type": "status", "active": 2, "queued": 0, "totalSpeed": 1048576, "recent": [{"id": "1", "fileName": "ornek.zip", "status": "downloading", "totalSize": 10, "downloaded": 5}]}
+    elif t == "add": r = {"type": "added", "downloadId": "x", "fileName": msg.get("fileName") or "dosya"}
+    else: r = {"type": "ok"}
+    r["id"] = msg["id"]
+    b = json.dumps(r).encode()
+    sys.stdout.buffer.write(struct.pack("=I", len(b)) + b); sys.stdout.buffer.flush()
+`);
+  fs.chmodSync(hostPath, 0o755);
+}
+
+const profile = path.join(work, "profile");
+const manifest = { name: "com.nexusdm.host", description: "Nexus test", path: hostPath, type: "stdio", allowed_origins: [`chrome-extension://${extId}/`] };
+for (const dir of [path.join(profile, "NativeMessagingHosts"), path.join(os.homedir(), ".config/google-chrome-for-testing/NativeMessagingHosts"), path.join(os.homedir(), ".config/google-chrome/NativeMessagingHosts")]) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "com.nexusdm.host.json"), JSON.stringify(manifest));
+}
+
+const zip = Buffer.alloc(200 * 1024, 7);
+const server = http.createServer((req, res) => {
+  if (req.url === "/") {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a><video id="v" src="/media/klip.mp4" muted></video></body></html>`);
+  } else if (req.url === "/files/rapor.zip") {
+    res.setHeader("content-type", "application/zip");
+    res.setHeader("content-length", zip.length);
+    res.end(zip);
+  } else if (req.url?.startsWith("/media/klip.mp4")) {
+    res.setHeader("content-type", "video/mp4");
+    res.setHeader("content-length", 4096);
+    res.end(Buffer.alloc(4096));
+  } else { res.statusCode = 404; res.end(); }
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://localhost:${server.address().port}`;
+
+const browser = await puppeteer.launch({
+  executablePath: chromePath, headless: false, userDataDir: profile,
+  args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`, "--no-first-run", "--no-sandbox"],
+});
+const results = [];
+const check = (name, ok, extra = "") => { results.push([name, ok]); console.log(`${ok ? "✓" : "✗"} ${name} ${extra}`); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+try {
+  const sw = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().includes(extId), { timeout: 15000 });
+  check("Uzantı yüklendi (sabit kimlik)", !!sw, extId);
+  await sleep(1500);
+  const hello = fs.existsSync(log) && fs.readFileSync(log, "utf8").includes('"hello"');
+  check("Native Messaging bağlantısı (hello)", hello);
+
+  const page = await browser.newPage();
+  await page.goto(base, { waitUntil: "load" });
+  await sleep(2500);
+  const hasButton = await page.evaluate(() => !!document.getElementById("nexus-dm-root"));
+  check("Video algılandı ve indirme düğmesi gösterildi", hasButton);
+
+  await page.click("#dl");
+  await sleep(3000);
+  const lines = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const add = lines.find((m) => m.type === "add" && m.source === "browser");
+  check("Bağlantıya tıklanınca indirme masaüstüne aktarıldı", !!add && add.url.endsWith("/files/rapor.zip"), add ? `referrer=${add.referrer}` : "");
+  const dlDir = path.join(os.homedir(), "Downloads");
+  const leaked = fs.existsSync(path.join(dlDir, "rapor.zip"));
+  check("Chrome dosyayı ayrıca indirmedi", !leaked);
+
+  // Popup: durum ve aktif indirme sayısı
+  const popup = await browser.newPage();
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  await sleep(2000);
+  const st = await popup.evaluate(() => ({ state: document.getElementById("state").textContent, active: document.getElementById("active").textContent }));
+  check("Popup bağlantı durumunu gösteriyor", st.state === "Bağlı" && st.active === "2", JSON.stringify(st));
+  await popup.screenshot({ path: path.join(work, "popup.png") });
+  // Popup'tan URL ekleme
+  await popup.type("#url", "https://ornek.com/dosya.iso");
+  await popup.click("#add");
+  await sleep(1000);
+  const added = fs.readFileSync(log, "utf8").includes('"source": "popup"');
+  check("Popup'tan URL eklendi", added);
+  await page.bringToFront();
+  await page.evaluate(() => document.getElementById("nexus-dm-root") && null);
+  await page.screenshot({ path: path.join(work, "page.png") });
+} catch (e) {
+  check("Beklenmeyen hata", false, String(e));
+} finally {
+  await browser.close();
+  server.close();
+}
+console.log(`Ekran görüntüleri ve günlük: ${work}`);
+process.exit(results.every(([, ok]) => ok) ? 0 : 1);

@@ -1,0 +1,260 @@
+// Service worker: indirme yakalama, sağ tık menüsü, medya algılama ve masaüstü bağlantısı.
+
+import { NativeClient } from "./native.ts";
+import type { AddRequest, HostResponse, StatusResponse } from "./protocol.ts";
+import { extensionOf, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
+import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
+
+declare const __PRODUCT__: string;
+const native = new NativeClient();
+
+// ---------------- yardımcılar ----------------
+
+async function notify(title: string, message: string) {
+  const s = await loadSettings();
+  if (!s.notifications) return;
+  chrome.notifications.create({ type: "basic", iconUrl: "icons/128.png", title, message });
+}
+
+/** Oturum gerektiren indirmeler için o adresin çerezleri. Diske yazılmaz, yalnızca uygulamaya iletilir. */
+async function cookieHeader(url: string): Promise<string | null> {
+  try {
+    const list = await chrome.cookies.getAll({ url });
+    return list.length ? list.map((c) => `${c.name}=${c.value}`).join("; ") : null;
+  } catch { return null; }
+}
+
+async function sendToApp(req: Omit<AddRequest, "type" | "cookies" | "userAgent">): Promise<HostResponse> {
+  const cookies = await cookieHeader(req.url);
+  return native.request({ type: "add", cookies, userAgent: navigator.userAgent, ...req }, 15000);
+}
+
+function updateBadge(tabId: number, n: number) {
+  chrome.action.setBadgeBackgroundColor({ color: "#22D3C5", tabId }).catch(() => {});
+  chrome.action.setBadgeText({ text: n ? String(n) : "", tabId }).catch(() => {});
+}
+
+// ---------------- indirme yakalama ----------------
+
+// Uygulamaya aktarılamayan ve Chrome'a geri verilen indirmeler tekrar yakalanmasın.
+const passThrough = new Set<string>();
+const confirmations = new Map<number, (choice: "nexus" | "chrome") => void>();
+
+async function askUser(item: chrome.downloads.DownloadItem): Promise<"nexus" | "chrome"> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { confirmations.delete(item.id); resolve("chrome"); }, 60_000);
+    confirmations.set(item.id, (c) => { clearTimeout(timer); confirmations.delete(item.id); resolve(c); });
+    const q = new URLSearchParams({ id: String(item.id), url: item.finalUrl || item.url, name: item.filename || "", size: String(item.totalBytes || item.fileSize || -1) });
+    chrome.windows.create({ url: `confirm.html?${q}`, type: "popup", width: 460, height: 300, focused: true });
+  });
+}
+
+chrome.downloads.onCreated.addListener(async (item) => {
+  const url = item.finalUrl || item.url;
+  if (passThrough.delete(url) || item.state !== "in_progress") return;
+  const s = await loadSettings();
+  const decision = shouldCapture(s, {
+    url: item.url, finalUrl: item.finalUrl, filename: item.filename, mime: item.mime,
+    fileSize: item.totalBytes > 0 ? item.totalBytes : item.fileSize, pageUrl: item.referrer,
+  });
+  if (!decision.capture) return;
+
+  // Karar verilirken Chrome'un veri indirmesini durdur.
+  await chrome.downloads.pause(item.id).catch(() => {});
+  if (s.askBeforeDownload && (await askUser(item)) === "chrome") {
+    await chrome.downloads.resume(item.id).catch(() => {});
+    return;
+  }
+  try {
+    const name = item.filename ? item.filename.split(/[\\/]/).pop() : null;
+    const r = await sendToApp({ url, fileName: name, referrer: item.referrer || null, source: "browser", interactive: !s.autoDownload });
+    if (r.type === "error") throw new Error(r.message);
+    await chrome.downloads.cancel(item.id).catch(() => {});
+    await chrome.downloads.erase({ id: item.id }).catch(() => {});
+    if (r.type === "added") notify(__PRODUCT__, `İndirme aktarıldı: ${r.fileName}`);
+  } catch (e) {
+    // Uygulama yoksa veya hata verdiyse indirme Chrome'da devam eder: kullanıcı dosyasını kaybetmez.
+    await chrome.downloads.resume(item.id).catch(() => {});
+    notify(__PRODUCT__, `Masaüstüne aktarılamadı, Chrome ile indiriliyor. (${(e as Error).message})`);
+  }
+});
+
+// ---------------- sağ tık menüsü ----------------
+
+const MENU = {
+  download: "nexus-download",
+  direct: "nexus-direct",
+  queue: "nexus-queue",
+  later: "nexus-later",
+  copy: "nexus-copy",
+  selection: "nexus-selection",
+  media: "nexus-media",
+} as const;
+
+function buildMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU.download, title: `${__PRODUCT__} ile indir`, contexts: ["link"] });
+    chrome.contextMenus.create({ id: MENU.direct, title: "Bağlantıyı hemen indir", contexts: ["link"] });
+    chrome.contextMenus.create({ id: MENU.queue, title: "Bağlantıyı kuyruğa ekle", contexts: ["link"] });
+    chrome.contextMenus.create({ id: MENU.later, title: "Bağlantıyı daha sonra indir", contexts: ["link"] });
+    chrome.contextMenus.create({ id: MENU.copy, title: "Bağlantı adresini kopyala", contexts: ["link"] });
+    chrome.contextMenus.create({ id: MENU.selection, title: "Seçili metni URL olarak indir", contexts: ["selection"] });
+    chrome.contextMenus.create({ id: MENU.media, title: `Medyayı ${__PRODUCT__} ile indir`, contexts: ["video", "audio", "image"] });
+  });
+}
+chrome.runtime.onInstalled.addListener(buildMenus);
+chrome.runtime.onStartup.addListener(buildMenus);
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  const referrer = info.pageUrl ?? tab?.url ?? null;
+  let raw: string | undefined;
+  if (info.menuItemId === MENU.selection) {
+    const u = urlFromSelection(info.selectionText ?? "");
+    if (!u) { notify(__PRODUCT__, "Seçili metin geçerli bir indirme adresi değil."); return; }
+    raw = u.href;
+  } else if (info.menuItemId === MENU.media) {
+    raw = info.srcUrl;
+  } else {
+    raw = info.linkUrl;
+  }
+  const url = raw ? validUrl(raw)?.href : null;
+  if (!url) { notify(__PRODUCT__, "Bu adres indirilemez (blob/data adresleri desteklenmez)."); return; }
+
+  if (info.menuItemId === MENU.copy) {
+    if (tab?.id != null) {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (t: string) => navigator.clipboard.writeText(t), args: [url] }).catch(() => {});
+    }
+    return;
+  }
+  const opts: Partial<AddRequest> = { source: "context_menu" };
+  if (info.menuItemId === MENU.download || info.menuItemId === MENU.selection || info.menuItemId === MENU.media) opts.interactive = true;
+  if (info.menuItemId === MENU.queue) opts.queueId = "main";
+  if (info.menuItemId === MENU.later) opts.startPaused = true;
+  try {
+    const r = await sendToApp({ url, referrer, source: "context_menu", ...opts });
+    if (r.type === "error") throw new Error(r.message);
+  } catch (e) {
+    notify(__PRODUCT__, (e as Error).message);
+  }
+});
+
+// ---------------- medya algılama ----------------
+
+async function enrich(item: MediaItem): Promise<MediaItem> {
+  if (item.kind === "file") return item;
+  try {
+    const res = await fetch(item.url, { credentials: "include" });
+    const text = (await res.text()).slice(0, 2_000_000);
+    if (item.kind === "hls") {
+      const h = parseM3u8(text, item.url);
+      if (h.drm) item.blocked = "DRM korumalı";
+      else if (h.encrypted) item.blocked = "Şifreli akış (desteklenmiyor)";
+      item.variants = h.variants;
+      item.resolution = h.variants[0]?.resolution;
+    } else {
+      const d = parseMpd(text);
+      if (d.drm) item.blocked = "DRM korumalı";
+      const best = d.representations.filter((r) => r.height).sort((a, b) => (b.height ?? 0) - (a.height ?? 0))[0];
+      if (best?.height) item.resolution = `${best.height}p`;
+    }
+  } catch { /* bilgi alınamadı, öğe yine listelenir */ }
+  return item;
+}
+
+async function recordMedia(tabId: number, item: MediaItem) {
+  const s = await loadSettings();
+  if (!s.videoDetection || tabId < 0) return;
+  const existing = (await getMedia(tabId)).find((m) => m.url === item.url);
+  const list = await addMedia(tabId, existing ? item : await enrich(item));
+  updateBadge(tabId, list.length);
+  chrome.tabs.sendMessage(tabId, { type: "media-updated", count: list.length }).catch(() => {});
+}
+
+chrome.webRequest.onHeadersReceived.addListener(
+  (d) => {
+    if (d.tabId < 0 || d.statusCode >= 400) return;
+    const h = (n: string) => d.responseHeaders?.find((x) => x.name.toLowerCase() === n)?.value;
+    const kind = mediaKindFrom(h("content-type"), d.url);
+    if (!kind || !validUrl(d.url)) return;
+    // Parçalı oynatıcıların Range istekleri de buraya düşer; toplam boyutu Content-Range'den al.
+    const cr = h("content-range");
+    const size = cr ? Number(cr.split("/")[1]) || null : Number(h("content-length")) || null;
+    recordMedia(d.tabId, { url: d.url, kind, mime: h("content-type"), size, detectedAt: Date.now() });
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other", "object"] },
+  ["responseHeaders"],
+);
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === "loading" && change.url) { clearMedia(tabId); updateBadge(tabId, 0); }
+});
+chrome.tabs.onRemoved.addListener((tabId) => { clearMedia(tabId); });
+
+// ---------------- popup / içerik betiği mesajları ----------------
+
+export type BgMessage =
+  | { type: "get-state" }
+  | { type: "add-url"; url: string }
+  | { type: "open-app" }
+  | { type: "get-media"; tabId?: number }
+  | { type: "download-media"; url: string; title?: string; kind: string; tabId?: number }
+  | { type: "page-media"; items: { url: string; title?: string; resolution?: string; mime?: string }[] }
+  | { type: "confirm-choice"; id: number; choice: "nexus" | "chrome" }
+  | { type: "reconnect" };
+
+chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
+  (async () => {
+    switch (msg.type) {
+      case "get-state": {
+        let status: StatusResponse | null = null;
+        if (native.state !== "not_found") {
+          try { const r = await native.request({ type: "status" }, 3000); if (r.type === "status") status = r; } catch { /* aşağıda durum bilgisi döner */ }
+        }
+        return { state: native.state, lastError: native.lastError, appVersion: native.appVersion, status, settings: await loadSettings() };
+      }
+      case "reconnect": return { ok: await native.hello(), state: native.state, lastError: native.lastError };
+      case "add-url": {
+        const u = validUrl(msg.url);
+        if (!u) return { ok: false, error: "Geçerli bir http/https adresi girin." };
+        try { const r = await sendToApp({ url: u.href, source: "popup", interactive: true }); return r.type === "error" ? { ok: false, error: r.message } : { ok: true }; }
+        catch (e) { return { ok: false, error: (e as Error).message }; }
+      }
+      case "open-app":
+        try { await native.request({ type: "open_app" }); return { ok: true }; } catch (e) { return { ok: false, error: (e as Error).message }; }
+      case "get-media": {
+        const tabId = msg.tabId ?? sender.tab?.id;
+        return tabId == null ? [] : getMedia(tabId);
+      }
+      case "page-media": {
+        const tabId = sender.tab?.id;
+        if (tabId == null) return { ok: false };
+        for (const m of msg.items) {
+          const kind = mediaKindFrom(m.mime, m.url) ?? "file";
+          await recordMedia(tabId, { url: m.url, kind, title: m.title, resolution: m.resolution, pageUrl: sender.tab?.url, detectedAt: Date.now() });
+        }
+        return { ok: true };
+      }
+      case "download-media": {
+        const tabId = msg.tabId ?? sender.tab?.id;
+        const item = tabId != null ? (await getMedia(tabId)).find((m) => m.url === msg.url) : undefined;
+        if (item?.blocked) return { ok: false, error: `${item.blocked}: bu içerik indirilemez.` };
+        const ext = item?.kind === "hls" ? "ts" : extensionOf(msg.url) ?? "mp4";
+        const safeTitle = msg.title?.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 150);
+        try {
+          const r = await sendToApp({
+            url: msg.url, fileName: safeTitle ? `${safeTitle}.${ext}` : null, referrer: sender.tab?.url ?? item?.pageUrl ?? null,
+            source: "video", interactive: true, mediaKind: item?.kind ?? "file",
+          });
+          return r.type === "error" ? { ok: false, error: r.message } : { ok: true };
+        } catch (e) { return { ok: false, error: (e as Error).message }; }
+      }
+      case "confirm-choice":
+        confirmations.get(msg.id)?.(msg.choice);
+        return { ok: true };
+    }
+  })().then(reply);
+  return true; // yanıt eşzamansız
+});
+
+// Uzantı yüklendiğinde bağlantıyı dene; başarısızsa popup durumu gösterir.
+native.hello();

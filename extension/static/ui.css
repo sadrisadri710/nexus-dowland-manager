@@ -1,0 +1,18 @@
+:root { color-scheme: dark; --bg:#060d1f; --s:#0b1630; --s2:#0f1d3d; --b:#1a2b52; --t:#e6ecf8; --m:#8a9bbf; --a:#22d3c5; --v:#8b5cf6; --ok:#22c55e; --bad:#ef4444; --wait:#f59e0b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--t); font: 13px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+.card { background: var(--s); border: 1px solid var(--b); border-radius: 12px; padding: 12px; }
+.muted { color: var(--m); }
+.row { display: flex; align-items: center; gap: 8px; }
+.btn { border: 1px solid var(--b); background: transparent; color: var(--t); border-radius: 9px; padding: 7px 12px; font-weight: 600; cursor: pointer; }
+.btn:hover { background: var(--s2); }
+.btn.primary { border: 0; background: linear-gradient(135deg, var(--a), var(--v)); color: #061021; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+input[type=text], input[type=number], textarea { width: 100%; background: var(--s2); border: 1px solid var(--b); color: var(--t); border-radius: 9px; padding: 7px 10px; outline: none; font: inherit; }
+input:focus, textarea:focus { border-color: var(--a); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+h1 { font-size: 15px; margin: 0; }
+h2 { font-size: 13px; margin: 0 0 8px; }
+.switch { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--b); }
+.switch:last-child { border-bottom: 0; }
+.err { color: var(--bad); }
