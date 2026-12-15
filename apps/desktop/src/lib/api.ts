@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, Settings, SiteRule, Stats } from "./types";
+import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, Settings, SiteRule, Stats } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -40,11 +40,28 @@ export const api = {
   detail: (id: string) => call<DownloadDetail>("download_detail", { id }),
   pauseAll: () => call<number>("pause_all"),
   resumeAll: () => call<number>("resume_all"),
+  listSchedules: () => call<Schedule[]>("list_schedules"),
+  addSchedule: (schedule: Omit<Schedule, "id" | "lastRun">) => call<number>("add_schedule", { schedule: { id: 0, lastRun: null, ...schedule } }),
+  deleteSchedule: (id: number) => call<void>("delete_schedule", { id }),
+  toggleSchedule: (id: number, enabled: boolean) => call<void>("toggle_schedule", { id, enabled }),
+  getAfterDone: () => call<AfterDone>("get_after_done"),
+  setAfterDone: (action: AfterDone) => call<void>("set_after_done", { action }),
+  performAfterDone: () => call<void>("perform_after_done"),
+  exportConfig: (path: string) => call<void>("export_config", { path }),
+  importConfig: (path: string) => call<Settings>("import_config", { path }),
+  setProxyPassword: (password: string) => call<void>("set_proxy_password", { password }),
+  testProxy: (settings: Settings) => call<number>("test_proxy", { settings }),
   recentErrors: (downloadId?: string) => call<ErrorLog[]>("recent_errors", { downloadId: downloadId ?? null }),
 };
 
 export function onEngine(cb: (e: EngineEvent) => void): () => void {
   if (!inTauri) return () => {};
   const p = listen<EngineEvent>("engine", (ev) => cb(ev.payload));
+  return () => { p.then((un) => un()); };
+}
+
+export function onAfterDone(cb: (action: AfterDone) => void): () => void {
+  if (!inTauri) return () => {};
+  const p = listen<AfterDone>("after-done", (ev) => cb(ev.payload));
   return () => { p.then((un) => un()); };
 }

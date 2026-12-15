@@ -1,7 +1,103 @@
 mod commands;
+mod power;
 mod state;
 
-use tauri::{Emitter, Manager};
+use std::sync::atomic::Ordering;
+
+use nexus_core::engine::EngineEvent;
+use nexus_core::models::DownloadStatus;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+
+pub fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Nexus'u göster", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause_all", "Tümünü duraklat", true, None::<&str>)?;
+    let resume = MenuItem::with_id(app, "resume_all", "Tümünü sürdür", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &PredefinedMenuItem::separator(app)?, &pause, &resume, &PredefinedMenuItem::separator(app)?, &quit])?;
+    TrayIconBuilder::with_id("main")
+        .icon(app.default_window_icon().cloned().expect("uygulama simgesi"))
+        .tooltip(nexus_core::brand::brand().product_name)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, ev| match ev.id.as_ref() {
+            "show" => show_main(app),
+            "pause_all" => { let _ = commands::pause_all(app.state()); }
+            "resume_all" => { let _ = commands::resume_all(app.state()); }
+            "quit" => {
+                app.state::<state::AppState>().quitting.store(true, Ordering::Release);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                show_main(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// Motor olaylarını arayüze iletir; bildirim, tepsi ipucu, uyku engelleme ve
+/// "indirmeler bitince" mantığını yürütür.
+async fn pump_events(handle: AppHandle) {
+    let engine = handle.state::<state::AppState>().engine.clone();
+    engine.spawn_background();
+    let mut rx = engine.subscribe();
+    let mut was_busy = false;
+    loop {
+        let ev = match rx.recv().await {
+            Ok(ev) => ev,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        };
+        let settings = engine.settings();
+        match &ev {
+            EngineEvent::Progress { items, total_speed } => {
+                if let Some(tray) = handle.tray_by_id("main") {
+                    let _ = tray.set_tooltip(Some(format!("Nexus — {} indirme, {:.1} MB/sn", items.len(), *total_speed as f64 / 1_048_576.0)));
+                }
+            }
+            EngineEvent::Changed { id, status, error } if settings.general.notifications => {
+                let name = engine.db().get_download(id).map(|d| d.file_name).unwrap_or_default();
+                let (show, title, body) = match status {
+                    DownloadStatus::Completed => (settings.general.notify_on_complete, "İndirme tamamlandı", name),
+                    DownloadStatus::Failed => (settings.general.notify_on_error, "İndirme başarısız", format!("{name}\n{}", error.clone().unwrap_or_default())),
+                    _ => (false, "", String::new()),
+                };
+                if show {
+                    let _ = handle.notification().builder().title(title).body(body).show();
+                }
+            }
+            _ => {}
+        }
+        if matches!(ev, EngineEvent::Changed { .. }) {
+            let busy = engine.db().list_downloads().map(|l| l.iter().any(|d| d.status.is_active() || d.status == DownloadStatus::Queued)).unwrap_or(false);
+            power::keep_awake(busy && settings.general.prevent_sleep);
+            if was_busy && !busy {
+                let action = handle.state::<state::AppState>().after_done.lock().unwrap().clone();
+                if action != "none" {
+                    // Arayüz 60 sn geri sayım gösterir; kullanıcı iptal edebilir.
+                    show_main(&handle);
+                    let _ = handle.emit("after-done", action);
+                }
+            }
+            was_busy = busy;
+        }
+        let _ = handle.emit("engine", ev);
+    }
+}
 
 pub fn run() {
     tracing_subscriber::fmt()
@@ -9,29 +105,37 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        // İkinci kez açılırsa mevcut pencereyi öne getir.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let state = state::AppState::init(data_dir)?;
-            let engine = state.engine.clone();
+            let tray_enabled = state.engine.settings().general.run_in_tray;
             app.manage(state);
-            // Motorun arka plan görevleri Tauri'nin tokio çalışma zamanında koşar.
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                engine.spawn_background();
-                let mut rx = engine.subscribe();
-                loop {
-                    match rx.recv().await {
-                        Ok(ev) => {
-                            let _ = handle.emit("engine", ev);
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(_) => break,
-                    }
+            if tray_enabled {
+                build_tray(app)?;
+            }
+            if std::env::args().any(|a| a == "--minimized") && tray_enabled {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
                 }
-            });
+            }
+            tauri::async_runtime::spawn(pump_events(app.handle().clone()));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let st = window.state::<state::AppState>();
+                let s = st.engine.settings();
+                if s.general.close_to_tray && s.general.run_in_tray && !st.quitting.load(Ordering::Acquire) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -60,6 +164,18 @@ pub fn run() {
             commands::download_detail,
             commands::pause_all,
             commands::resume_all,
+            commands::list_schedules,
+            commands::add_schedule,
+            commands::delete_schedule,
+            commands::toggle_schedule,
+            commands::get_after_done,
+            commands::set_after_done,
+            commands::perform_after_done,
+            commands::export_config,
+            commands::import_config,
+            commands::quit_app,
+            commands::set_proxy_password,
+            commands::test_proxy,
         ])
         .run(tauri::generate_context!())
         .expect("Nexus Download Manager başlatılamadı");

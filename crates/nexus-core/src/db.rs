@@ -620,6 +620,56 @@ impl Database {
         Ok(conn.last_insert_rowid())
     }
 
+    pub fn mark_schedule_run(&self, id: i64) -> Result<()> {
+        self.lock().execute("UPDATE schedules SET last_run=?2 WHERE id=?1", params![id, now()])?;
+        Ok(())
+    }
+
+    pub fn set_schedule_enabled(&self, id: i64, enabled: bool) -> Result<()> {
+        self.lock().execute("UPDATE schedules SET enabled=?2 WHERE id=?1", params![id, enabled])?;
+        Ok(())
+    }
+
+    /// Ayarlar, kategoriler, kuyruklar, site kuralları ve zamanlamaları tek JSON olarak dışa aktarır.
+    pub fn export_config(&self) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "format": "nexus-backup",
+            "version": 1,
+            "exportedAt": now(),
+            "settings": self.load_settings()?,
+            "categories": self.list_categories()?,
+            "queues": self.list_queues()?,
+            "siteRules": self.list_site_rules()?,
+            "schedules": self.list_schedules()?,
+        }))
+    }
+
+    pub fn import_config(&self, v: &serde_json::Value) -> Result<()> {
+        if v.get("format").and_then(|f| f.as_str()) != Some("nexus-backup") {
+            return Err(NexusError::Other("Bu dosya bir Nexus yedeği değil.".into()));
+        }
+        if let Some(s) = v.get("settings") {
+            self.save_settings(&serde_json::from_value(s.clone())?)?;
+        }
+        for c in v.get("categories").and_then(|x| x.as_array()).into_iter().flatten() {
+            self.upsert_category(&serde_json::from_value(c.clone())?)?;
+        }
+        for q in v.get("queues").and_then(|x| x.as_array()).into_iter().flatten() {
+            self.upsert_queue(&serde_json::from_value(q.clone())?)?;
+        }
+        for r in v.get("siteRules").and_then(|x| x.as_array()).into_iter().flatten() {
+            let r: SiteRule = serde_json::from_value(r.clone())?;
+            self.add_site_rule(&r.pattern, &r.action)?;
+        }
+        for s in v.get("schedules").and_then(|x| x.as_array()).into_iter().flatten() {
+            let s: Schedule = serde_json::from_value(s.clone())?;
+            if !self.list_schedules()?.iter().any(|e| e.action == s.action && e.at == s.at && e.target_id == s.target_id) {
+                self.add_schedule(&s)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn delete_schedule(&self, id: i64) -> Result<()> {
         self.lock().execute("DELETE FROM schedules WHERE id=?1", [id])?;
         Ok(())
@@ -742,6 +792,24 @@ mod tests {
         let saved = db.save_settings(&s).unwrap();
         assert_eq!(saved.connection.default_connections, 8);
         assert_eq!(saved.connection.max_concurrent_downloads, 1);
+    }
+
+    #[test]
+    fn backup_roundtrip() {
+        let a = Database::open_in_memory().unwrap();
+        let mut s = a.load_settings().unwrap();
+        s.connection.default_connections = 32;
+        a.save_settings(&s).unwrap();
+        a.add_site_rule("example.com", "exclude").unwrap();
+        a.add_schedule(&Schedule { id: 0, action: "start_queue".into(), target_id: Some("main".into()), at: "02:00".into(), days: vec![], enabled: true, last_run: None }).unwrap();
+        let dump = a.export_config().unwrap();
+        let b = Database::open_in_memory().unwrap();
+        b.import_config(&dump).unwrap();
+        b.import_config(&dump).unwrap(); // iki kez içe aktarmak çoğaltmamalı
+        assert_eq!(b.load_settings().unwrap().connection.default_connections, 32);
+        assert_eq!(b.list_site_rules().unwrap().len(), 1);
+        assert_eq!(b.list_schedules().unwrap().len(), 1);
+        assert!(b.import_config(&serde_json::json!({"x":1})).is_err());
     }
 
     #[test]

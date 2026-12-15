@@ -35,7 +35,7 @@ export interface Stats {
 export interface Settings {
   general: {
     launchOnStartup: boolean; runInTray: boolean; closeToTray: boolean; language: string;
-    theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean;
+    theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean;
   };
   connection: {
     defaultConnections: number; maxConcurrentDownloads: number; timeoutSecs: number;
@@ -60,7 +60,7 @@ export interface AppInfo {
 
 export interface Segment { downloadId: string; idx: number; start: number; end: number | null; downloaded: number; status: string; }
 export interface HistoryEvent { id: number; downloadId: string; event: string; detail: string | null; createdAt: string; }
-export interface LiveProgress { id: string; downloaded: number; total: number | null; speed: number; activeConnections: number; segments: Segment[]; }
+export interface LiveProgress { id: string; downloaded: number; total: number | null; speed: number; activeConnections: number; phase: "downloading" | "verifying" | "moving"; segments: Segment[]; }
 export interface ProbeResult {
   url: string; finalUrl: string; fileName: string; totalSize: number | null; resumable: boolean;
   mimeType: string | null; etag: string | null; lastModified: string | null; headers: [string, string][];
@@ -77,3 +77,6 @@ export type EngineEvent =
   | { type: "changed"; id: string; status: DownloadStatus; error: string | null }
   | { type: "added"; id: string }
   | { type: "removed"; id: string };
+
+export interface Schedule { id: number; action: "start_queue" | "stop_queue" | "start_download" | "pause_all"; targetId: string | null; at: string; days: number[]; enabled: boolean; lastRun: string | null; }
+export type AfterDone = "none" | "quit" | "sleep" | "shutdown";

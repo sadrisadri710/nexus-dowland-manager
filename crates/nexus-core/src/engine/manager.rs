@@ -30,6 +30,8 @@ pub struct LiveProgress {
     /// Bayt/sn (son ~2 sn ortalaması).
     pub speed: u64,
     pub active_connections: u32,
+    /// "downloading" | "verifying" | "moving"
+    pub phase: String,
     pub segments: Vec<Segment>,
 }
 
@@ -87,8 +89,8 @@ fn build_client(s: &Settings) -> Result<reqwest::Client> {
             let mut p = reqwest::Proxy::all(format!("{scheme}://{}:{}", s.proxy.host, s.proxy.port))
                 .map_err(|e| NexusError::Other(format!("Proxy ayarı geçersiz: {e}")))?;
             if !s.proxy.username.is_empty() {
-                // Parola Aşama 3'te işletim sistemi kasasından okunacak.
-                p = p.basic_auth(&s.proxy.username, "");
+                let pass = crate::secrets::get(crate::secrets::PROXY_PASSWORD).unwrap_or_default();
+                p = p.basic_auth(&s.proxy.username, &pass);
             }
             b = b.proxy(p);
         }
@@ -175,6 +177,17 @@ impl Engine {
             && in_window(minute, hhmm(&s.speed.alt_start), hhmm(&s.speed.alt_end));
         let alt_always = s.speed.alt_enabled && s.speed.alt_start.is_empty() && s.speed.alt_end.is_empty();
         self.global.set_limit(if alt || alt_always { s.speed.alt_limit } else { s.speed.global_limit });
+    }
+
+    /// Verilen ayarlarla bir test isteği gönderir (proxy testi).
+    pub async fn test_connection(s: &Settings, url: &str) -> Result<u128> {
+        let client = build_client(s)?;
+        let t = Instant::now();
+        let r = client.head(url).send().await.map_err(probe::net_err)?;
+        if r.status().is_server_error() || r.status().as_u16() == 407 {
+            return Err(probe::status_err(r.status()));
+        }
+        Ok(t.elapsed().as_millis())
     }
 
     pub fn current_global_limit(&self) -> u64 {
@@ -383,6 +396,7 @@ impl Engine {
             total: (total > 0).then_some(total),
             speed: last.2,
             active_connections: segments.iter().filter(|s| s.status == "active").count() as u32,
+            phase: match a.progress.phase.load(Ordering::Acquire) { 1 => "verifying", 2 => "moving", _ => "downloading" }.into(),
             segments,
         }
     }
@@ -416,8 +430,47 @@ impl Engine {
         });
     }
 
+    /// Zamanlanmış görevleri çalıştırır.
+    fn run_schedules(&self) {
+        let Ok(list) = self.db.list_schedules() else { return };
+        let now = Local::now();
+        for s in list.into_iter().filter(|s| s.enabled) {
+            if !schedule_due(&s, now) {
+                continue;
+            }
+            let _ = self.db.mark_schedule_run(s.id);
+            let target = s.target_id.clone().unwrap_or_default();
+            let all = self.db.list_downloads().unwrap_or_default();
+            match s.action.as_str() {
+                "start_queue" => {
+                    for d in all.iter().filter(|d| d.queue_id.as_deref() == Some(&target)) {
+                        if matches!(d.status, DownloadStatus::Paused | DownloadStatus::Scheduled | DownloadStatus::Failed) {
+                            let _ = self.start(&d.id);
+                        }
+                    }
+                }
+                "stop_queue" => {
+                    for d in all.iter().filter(|d| d.queue_id.as_deref() == Some(&target)) {
+                        let _ = self.pause(&d.id);
+                    }
+                }
+                "start_download" => {
+                    let _ = self.start(&target);
+                }
+                "pause_all" => {
+                    for d in &all {
+                        let _ = self.pause(&d.id);
+                    }
+                }
+                _ => {}
+            }
+            tracing::info!("zamanlanmış görev çalıştı: {} {}", s.action, target);
+        }
+    }
+
     async fn schedule_tick(self: &Arc<Self>) {
         self.apply_speed_profile();
+        self.run_schedules();
         let Ok(queues) = self.db.list_queues() else { return };
         let Ok(all) = self.db.list_downloads() else { return };
         let now = Local::now();
@@ -564,9 +617,49 @@ impl Engine {
     }
 }
 
+/// Tek seferlik ("2026-12-16T02:00") veya tekrarlı ("02:00" + günler) zamanlama vadesi geldi mi?
+pub fn schedule_due(s: &Schedule, now: chrono::DateTime<Local>) -> bool {
+    if s.at.contains('T') {
+        let Ok(at) = chrono::NaiveDateTime::parse_from_str(&s.at, "%Y-%m-%dT%H:%M") else { return false };
+        return s.last_run.is_none() && now.naive_local() >= at;
+    }
+    let Some(m) = hhmm(&s.at) else { return false };
+    let today = now.weekday().number_from_monday() as u8;
+    if !s.days.is_empty() && !s.days.contains(&today) {
+        return false;
+    }
+    let minute = now.hour() * 60 + now.minute();
+    // Hedef dakikadan sonraki 5 dakika içinde ve bugün henüz çalışmadıysa.
+    if minute < m || minute > m + 5 {
+        return false;
+    }
+    match s.last_run {
+        Some(lr) => lr.with_timezone(&Local).date_naive() != now.date_naive(),
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::in_window;
+    use super::*;
+    use chrono::TimeZone;
+
+    fn sched(at: &str, days: Vec<u8>) -> Schedule {
+        Schedule { id: 1, action: "start_queue".into(), target_id: None, at: at.into(), days, enabled: true, last_run: None }
+    }
+    #[test]
+    fn schedules() {
+        let mon_0200 = Local.with_ymd_and_hms(2026, 12, 14, 2, 1, 0).unwrap(); // Pazartesi
+        assert!(schedule_due(&sched("02:00", vec![]), mon_0200));
+        assert!(schedule_due(&sched("02:00", vec![1]), mon_0200));
+        assert!(!schedule_due(&sched("02:00", vec![2]), mon_0200));
+        assert!(!schedule_due(&sched("03:00", vec![]), mon_0200));
+        let mut s = sched("02:00", vec![]);
+        s.last_run = Some(mon_0200.with_timezone(&Utc));
+        assert!(!schedule_due(&s, mon_0200), "aynı gün ikinci kez çalışmamalı");
+        assert!(schedule_due(&sched("2026-12-14T01:30", vec![]), mon_0200));
+        assert!(!schedule_due(&sched("2026-12-14T03:30", vec![]), mon_0200));
+    }
     #[test]
     fn windows() {
         assert!(in_window(600, Some(540), Some(1020)));

@@ -9,6 +9,7 @@ pub mod db;
 pub mod engine;
 pub mod error;
 pub mod models;
+pub mod secrets;
 pub mod settings;
 
 pub use error::{NexusError, Result};

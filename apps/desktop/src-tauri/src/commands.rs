@@ -61,9 +61,18 @@ pub fn get_settings(state: State<AppState>) -> CmdResult<Settings> {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<AppState>, settings: Settings) -> CmdResult<Settings> {
+pub fn save_settings(app: tauri::AppHandle, state: State<AppState>, settings: Settings) -> CmdResult<Settings> {
     // Motor yeni zaman aşımı, proxy ve hız limitlerini hemen uygular.
-    state.engine.update_settings(&settings).map_err(ui)
+    let saved = state.engine.update_settings(&settings).map_err(ui)?;
+    // Windows açılışında başlatma (HKCU\...\Run kaydı).
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    let current = al.is_enabled().unwrap_or(false);
+    if saved.general.launch_on_startup != current {
+        let r = if saved.general.launch_on_startup { al.enable() } else { al.disable() };
+        r.map_err(|e| format!("Başlangıç ayarı uygulanamadı: {e}"))?;
+    }
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -240,4 +249,101 @@ pub fn download_detail(state: State<AppState>, id: String) -> CmdResult<Download
         full_path,
         download,
     })
+}
+
+// ---------------- zamanlayıcı ve güç ----------------
+
+#[tauri::command]
+pub fn list_schedules(state: State<AppState>) -> CmdResult<Vec<Schedule>> {
+    state.db().list_schedules().map_err(ui)
+}
+
+#[tauri::command]
+pub fn add_schedule(state: State<AppState>, schedule: Schedule) -> CmdResult<i64> {
+    if !["start_queue", "stop_queue", "start_download", "pause_all"].contains(&schedule.action.as_str()) {
+        return Err("Geçersiz zamanlama türü.".into());
+    }
+    let ok = if schedule.at.contains('T') {
+        chrono::NaiveDateTime::parse_from_str(&schedule.at, "%Y-%m-%dT%H:%M").is_ok()
+    } else {
+        chrono_like_hhmm(&schedule.at).is_some()
+    };
+    if !ok {
+        return Err("Geçersiz tarih/saat.".into());
+    }
+    state.db().add_schedule(&schedule).map_err(ui)
+}
+
+#[tauri::command]
+pub fn delete_schedule(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.db().delete_schedule(id).map_err(ui)
+}
+
+#[tauri::command]
+pub fn toggle_schedule(state: State<AppState>, id: i64, enabled: bool) -> CmdResult<()> {
+    state.db().set_schedule_enabled(id, enabled).map_err(ui)
+}
+
+#[tauri::command]
+pub fn get_after_done(state: State<AppState>) -> String {
+    state.after_done.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn set_after_done(state: State<AppState>, action: String) -> CmdResult<()> {
+    if !["none", "quit", "sleep", "shutdown"].contains(&action.as_str()) {
+        return Err("Geçersiz seçim.".into());
+    }
+    *state.after_done.lock().unwrap() = action;
+    Ok(())
+}
+
+/// Arayüzdeki geri sayım tamamlanınca (kullanıcı iptal etmediyse) çağrılır.
+#[tauri::command]
+pub fn perform_after_done(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<()> {
+    let action = std::mem::replace(&mut *state.after_done.lock().unwrap(), "none".into());
+    match action.as_str() {
+        "quit" => {
+            state.quitting.store(true, std::sync::atomic::Ordering::Release);
+            app.exit(0);
+            Ok(())
+        }
+        "sleep" | "shutdown" => crate::power::perform(&action),
+        _ => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle, state: State<AppState>) {
+    state.quitting.store(true, std::sync::atomic::Ordering::Release);
+    app.exit(0);
+}
+
+#[tauri::command]
+pub fn export_config(state: State<AppState>, path: String) -> CmdResult<()> {
+    let v = state.db().export_config().map_err(ui)?;
+    std::fs::write(&path, serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| format!("Dosya yazılamadı: {e}"))
+}
+
+#[tauri::command]
+pub fn import_config(state: State<AppState>, path: String) -> CmdResult<Settings> {
+    let raw = std::fs::read(&path).map_err(|e| format!("Dosya okunamadı: {e}"))?;
+    let v: serde_json::Value = serde_json::from_slice(&raw).map_err(|_| "Yedek dosyası okunamadı.".to_string())?;
+    state.db().import_config(&v).map_err(ui)?;
+    let s = state.db().load_settings().map_err(ui)?;
+    state.engine.update_settings(&s).map_err(ui)
+}
+
+#[tauri::command]
+pub fn set_proxy_password(password: String) -> CmdResult<()> {
+    nexus_core::secrets::set(nexus_core::secrets::PROXY_PASSWORD, &password)
+}
+
+/// Kaydedilmemiş ayarlarla proxy/bağlantı testi. Süreyi milisaniye döner.
+#[tauri::command]
+pub async fn test_proxy(settings: Settings) -> CmdResult<u64> {
+    nexus_core::engine::Engine::test_connection(&settings, "https://www.gstatic.com/generate_204")
+        .await
+        .map(|ms| ms as u64)
+        .map_err(ui)
 }

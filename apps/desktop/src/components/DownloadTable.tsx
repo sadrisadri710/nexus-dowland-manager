@@ -61,7 +61,7 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
                   </td>
                   <td className="px-4 py-2.5 tabular-nums">{running ? speed(s) : "—"}</td>
                   <td className="px-4 py-2.5 tabular-nums muted">{running ? eta(total == null ? null : total - done, s) : "—"}</td>
-                  <td className="px-4 py-2.5"><StatusBadge status={d.status} /></td>
+                  <td className="px-4 py-2.5">{l?.phase === "verifying" ? <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-violet" style={{ background: "color-mix(in srgb, var(--color-violet) 14%, transparent)" }}>Doğrulanıyor</span> : <StatusBadge status={d.status} />}</td>
                   <td className="max-w-[150px] truncate px-4 py-2.5 muted" title={d.saveDir}>{d.saveDir}</td>
                   <td className="sticky-actions px-2 py-2.5">
                     <div className="flex justify-end gap-0.5 opacity-70 group-hover:opacity-100">

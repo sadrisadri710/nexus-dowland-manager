@@ -13,10 +13,11 @@ import { Overview } from "./pages/Overview";
 import { Categories } from "./pages/Categories";
 import { Queues } from "./pages/Queues";
 import { History } from "./pages/History";
+import { Scheduler } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/SettingsPage";
-import { api, inTauri, onEngine } from "./lib/api";
+import { api, inTauri, onAfterDone, onEngine } from "./lib/api";
 import { setLanguage, t } from "./lib/i18n";
-import type { AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
+import type { AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
 const FILTERS: Partial<Record<View, (d: Download) => boolean>> = {
   all: () => true,
@@ -49,6 +50,8 @@ export default function App() {
   const [toDelete, setToDelete] = useState<Download | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [unseenErrors, setUnseenErrors] = useState(0);
+  const [afterDone, setAfterDone] = useState<{ action: AfterDone; left: number } | null>(null);
+  const [afterRev, setAfterRev] = useState(0);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2600); };
 
   const reload = useCallback(async () => {
@@ -86,6 +89,15 @@ export default function App() {
   useEffect(() => {
     if (!downloads.some((d) => ["downloading", "probing", "retrying"].includes(d.status))) { setLive({}); setTotalSpeed(0); }
   }, [downloads]);
+
+  // "İndirmeler bitince" geri sayımı: kullanıcı iptal edebilir.
+  useEffect(() => onAfterDone((action) => setAfterDone({ action, left: 60 })), []);
+  useEffect(() => {
+    if (!afterDone) return;
+    if (afterDone.left <= 0) { api.performAfterDone().catch((e) => flash(e.message)); setAfterDone(null); return; }
+    const t = setTimeout(() => setAfterDone((a) => a && { ...a, left: a.left - 1 }), 1000);
+    return () => clearTimeout(t);
+  }, [afterDone]);
 
   const pasteUrl = useCallback(async () => {
     let text = "";
@@ -156,6 +168,7 @@ export default function App() {
   if (view === "overview") content = <Overview stats={stats} downloads={downloads} totalSpeed={totalSpeed} />;
   else if (view === "categories") content = <Categories categories={categories} reload={reload} />;
   else if (view === "queues") content = <Queues queues={queues} reload={reload} />;
+  else if (view === "scheduled") content = <Scheduler key={afterRev} queues={queues} downloads={downloads} live={live} onAction={onAction} />;
   else if (view === "history") content = <History downloads={downloads} />;
   else if (view === "settings") content = settings && <SettingsPage settings={settings} info={info} onSaved={setSettings} />;
   else content = (
@@ -194,6 +207,17 @@ export default function App() {
           {toDelete.status === "completed" && <button className="btn btn-danger" onClick={() => { api.remove(toDelete.id, true).then(reload).catch((e) => flash(e.message)); setToDelete(null); }}>Dosyayla birlikte sil</button>}
         </>}>
           <p className="text-[13px]">“{toDelete.fileName}” listeden kaldırılacak. Yarım kalan geçici dosyası silinir.</p>
+        </Modal>
+      )}
+      {afterDone && (
+        <Modal title="İndirmeler tamamlandı" onClose={() => { setAfterDone(null); api.setAfterDone("none").then(() => setAfterRev((r) => r + 1)); }} width={440} footer={<>
+          <button className="btn btn-ghost" onClick={() => { setAfterDone(null); api.setAfterDone("none").then(() => setAfterRev((r) => r + 1)); }}>İptal et</button>
+          <button className="btn btn-danger" onClick={() => setAfterDone({ ...afterDone, left: 0 })}>Şimdi uygula</button>
+        </>}>
+          <p className="text-[13px]">
+            {{ quit: "Uygulama kapatılacak", sleep: "Bilgisayar uyku moduna alınacak", shutdown: "Bilgisayar kapatılacak", none: "" }[afterDone.action]}:{" "}
+            <span className="text-lg font-bold tabular-nums text-wait">{afterDone.left} sn</span>
+          </p>
         </Modal>
       )}
       {toast && <div className="card fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 text-[13px] fade-in">{toast}</div>}

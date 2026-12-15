@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { AppInfo, Settings, SiteRule } from "../lib/types";
 import { api } from "../lib/api";
 import { ErrorNote, Field, PageHeader, Toggle } from "../components/ui";
@@ -17,6 +17,8 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [rules, setRules] = useState<SiteRule[]>([]);
+  const [proxyPass, setProxyPass] = useState("");
+  const [proxyMsg, setProxyMsg] = useState<string | null>(null);
   const [newRule, setNewRule] = useState({ pattern: "", action: "exclude" });
   useEffect(() => setS(settings), [settings]);
   const loadRules = () => api.listSiteRules().then(setRules).catch((e) => setError(e.message));
@@ -74,9 +76,10 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
                 <option value="tr">Türkçe</option><option value="en">English</option>
               </select>
             </Field>
-            <Toggle checked={s.general.launchOnStartup} onChange={(v) => set("general", { launchOnStartup: v })} label="Windows açılışında başlat" hint="Aşama 3'te işletim sistemine kaydedilecek" />
+            <Toggle checked={s.general.launchOnStartup} onChange={(v) => set("general", { launchOnStartup: v })} label="Windows açılışında başlat" hint="Tepside küçültülmüş olarak başlar" />
             <Toggle checked={s.general.runInTray} onChange={(v) => set("general", { runInTray: v })} label="Sistem tepsisinde çalış" />
             <Toggle checked={s.general.closeToTray} onChange={(v) => set("general", { closeToTray: v })} label="Kapatınca tepsiye küçült" />
+            <Toggle checked={s.general.preventSleep} onChange={(v) => set("general", { preventSleep: v })} label="İndirme sürerken uyku modunu engelle" />
             <Toggle checked={s.general.notifications} onChange={(v) => set("general", { notifications: v })} label="Bildirimler" />
             <Toggle checked={s.general.notifyOnComplete} onChange={(v) => set("general", { notifyOnComplete: v })} label="İndirme bitince bildir" />
             <Toggle checked={s.general.notifyOnError} onChange={(v) => set("general", { notifyOnError: v })} label="Hata olunca bildir" />
@@ -172,15 +175,36 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
                 <Field label="Port"><input type="number" className="field" value={s.proxy.port || ""} onChange={(e) => set("proxy", { port: +e.target.value })} /></Field>
               </div>
               <Field label="Kullanıcı adı"><input className="field" value={s.proxy.username} onChange={(e) => set("proxy", { username: e.target.value })} /></Field>
-              <div className="py-3 text-[12px] muted">Parola Windows Kimlik Bilgisi Yöneticisi'nde saklanacak; proxy testi indirme motoruyla birlikte gelecek.{later("Aşama 2–3")}</div>
+              <Field label="Parola" hint={s.proxy.hasPassword ? "Kayıtlı bir parola var. Değiştirmek için yenisini yazın." : "Parola Windows Kimlik Bilgisi Yöneticisi'nde saklanır, veritabanına yazılmaz."}>
+                <div className="flex gap-2">
+                  <input type="password" className="field" value={proxyPass} onChange={(e) => setProxyPass(e.target.value)} placeholder={s.proxy.hasPassword ? "••••••" : ""} />
+                  <button className="btn btn-ghost" disabled={!proxyPass} onClick={() => api.setProxyPassword(proxyPass).then(() => { setProxyPass(""); set("proxy", { hasPassword: true }); setProxyMsg("Parola kaydedildi. Ayarları kaydetmeyi unutmayın."); }).catch((e) => setError(e.message))}>Parolayı kaydet</button>
+                </div>
+              </Field>
             </>}
           </>}
+          {tab === "proxy" && (
+            <div className="flex items-center gap-3 py-3">
+              <button className="btn btn-ghost" onClick={() => { setProxyMsg("Test ediliyor…"); api.testProxy(s).then((ms) => setProxyMsg(`Bağlantı başarılı (${ms} ms).`)).catch((e) => setProxyMsg(`Başarısız: ${e.message}`)); }}>Bağlantıyı test et</button>
+              {proxyMsg && <span className="text-[12px] muted">{proxyMsg}</span>}
+            </div>
+          )}
           {tab === "about" && info && (
             <div className="space-y-1.5 py-3 text-[13px]">
               <div className="text-base font-bold">{info.productName} <span className="muted font-normal">v{info.version}</span></div>
               <div className="muted">Veri klasörü: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dataDir}</span></div>
               <div className="muted">Veritabanı: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dbPath}</span> (şema v{info.schemaVersion})</div>
               <div className="muted">Platform: {info.platform}</div>
+              <div className="flex gap-2 pt-4">
+                <button className="btn btn-ghost" onClick={async () => {
+                  const p = await saveDialog({ defaultPath: "nexus-yedek.json", filters: [{ name: "Nexus yedeği", extensions: ["json"] }] });
+                  if (p) api.exportConfig(p).then(() => setOk(true)).catch((e) => setError(e.message));
+                }}>Ayarları yedekle</button>
+                <button className="btn btn-ghost" onClick={async () => {
+                  const p = await open({ multiple: false, filters: [{ name: "Nexus yedeği", extensions: ["json"] }] });
+                  if (typeof p === "string") api.importConfig(p).then((saved) => { onSaved(saved); setOk(true); }).catch((e) => setError(e.message));
+                }}>Yedekten geri yükle</button>
+              </div>
             </div>
           )}
         </div>

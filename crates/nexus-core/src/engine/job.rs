@@ -84,6 +84,8 @@ impl SegState {
 pub struct Progress {
     pub segments: Mutex<Vec<Arc<SegState>>>,
     pub total: AtomicU64, // 0 = bilinmiyor
+    /// 0 = indiriliyor, 1 = doğrulanıyor (SHA-256), 2 = taşınıyor
+    pub phase: AtomicU8,
 }
 
 impl Progress {
@@ -268,6 +270,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         // Boyut bilinmiyordu; önceden yer ayrılmadığı için dosya zaten doğru uzunlukta.
     }
     if ctx.cfg.verify_sha256 || d.expected_sha256.is_some() {
+        ctx.progress.phase.store(1, Ordering::Release);
         let hash = match sha256_file(&part, &ctx.cancel).await {
             Ok(h) => h,
             Err(_) if ctx.cancel.is_cancelled() => return Ok(Outcome::Stopped(stopped(&ctx).unwrap_or(StopReason::Pause))),
@@ -280,6 +283,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         }
         d.sha256 = Some(hash);
     }
+    ctx.progress.phase.store(2, Ordering::Release);
     let final_path = finalize(&part, Path::new(&d.save_dir), &d.file_name, &ctx.cfg.overwrite_policy).await?;
     d.file_name = final_path.file_name().unwrap().to_string_lossy().into_owned();
     d.downloaded = d.total_size.unwrap_or(total_done);

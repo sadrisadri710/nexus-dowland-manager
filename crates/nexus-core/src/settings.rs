@@ -16,6 +16,8 @@ pub struct GeneralSettings {
     pub notifications: bool,
     pub notify_on_complete: bool,
     pub notify_on_error: bool,
+    /// İndirme sürerken bilgisayarın uykuya geçmesini engelle.
+    pub prevent_sleep: bool,
 }
 impl Default for GeneralSettings {
     fn default() -> Self {
@@ -28,6 +30,7 @@ impl Default for GeneralSettings {
             notifications: true,
             notify_on_complete: true,
             notify_on_error: true,
+            prevent_sleep: true,
         }
     }
 }

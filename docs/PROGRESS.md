@@ -28,8 +28,20 @@
 - Uygulama indirme sırasında `kill -9` ile öldürüldü, yeniden açıldı, 18 parçalı (dinamik bölünmüş)
   indirme kaldığı yerden tamamlandı ve SHA-256 resmi değerle eşleşti.
 
+## Aşama 3 — Masaüstü uygulaması ✅
+- Sistem tepsisi (göster, tümünü duraklat/sürdür, çıkış; ipucunda canlı hız), kapatınca tepsiye küçültme.
+- Windows açılışında başlatma (tepside küçültülmüş), tek örnek (ikinci açılış mevcut pencereyi öne getirir).
+- Bildirimler: tamamlandı / hata (ayarlardan açılıp kapatılır).
+- İndirme sürerken uyku modunu engelleme (Windows SetThreadExecutionState).
+- Zamanlayıcı: kuyruk başlat/durdur, tek indirme başlat, tümünü duraklat; tekrarlı (saat + günler) veya tek seferlik.
+- "Tüm indirmeler bitince": uygulamayı kapat / uyku / bilgisayarı kapat — 60 sn iptal edilebilir geri sayımla.
+- "Doğrulanıyor" durumu (SHA-256 sırasında).
+- Ayarları yedekleme / geri yükleme (ayarlar, kategoriler, kuyruklar, site kuralları, zamanlamalar).
+- Proxy parolası Windows Kimlik Bilgisi Yöneticisi'nde; proxy/bağlantı testi düğmesi.
+- Testler: 16 birim + 12 HTTP entegrasyon + 1 host = 29/29.
+
 ### Eksikler
 - FTP henüz yok (URL doğrulaması açıkça "sonraki sürüm" diyor).
-- SHA-256 hesaplanırken durum hâlâ "İndiriliyor" görünüyor (ayrı "Doğrulanıyor" durumu eklenecek).
-- Proxy parolası (Windows Kimlik Bilgisi Yöneticisi) ve proxy testi Aşama 3'te.
-- Windows'ta gerçek çalıştırma testi henüz yapılmadı (Linux'ta test edildi; CI Windows derlemesi hazır).
+- Sistem tepsisi, bildirim, başlangıç kaydı ve güç işlemleri yalnızca Windows'ta doğrulanabilir
+  (bu ortamda tepsi alanı yok); Windows testinde kontrol edilecek.
+- Dil seçimi: arayüz metinlerinin çoğu doğrudan Türkçe; İngilizce sözlük yalnızca menü/durumlar için.
