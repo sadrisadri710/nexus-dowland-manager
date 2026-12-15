@@ -3,18 +3,20 @@ import { FolderOpen, Loader2, Play, Clock } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Modal } from "./Modal";
 import { Field } from "./ui";
-import { api } from "../lib/api";
+import { api, type ExternalAdd } from "../lib/api";
 import { bytes, fileType } from "../lib/format";
 import type { ProbeResult, Queue, Settings } from "../lib/types";
 
-export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdded }: {
+export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdded, external }: {
   initialUrl: string; queues: Queue[]; settings: Settings; onClose: () => void; onAdded: () => void;
+  external?: ExternalAdd | null;
 }) {
   const [url, setUrl] = useState(initialUrl);
   const [info, setInfo] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
-  const [fileName, setFileName] = useState("");
+  const [fileName, setFileName] = useState(external?.fileName ?? "");
+  const isHls = external?.mediaKind === "hls";
   const [saveDir, setSaveDir] = useState("");
   const [connections, setConnections] = useState(settings.connection.defaultConnections);
   const [queueId, setQueueId] = useState("main");
@@ -27,13 +29,13 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   useEffect(() => {
     const u = url.trim();
     setInfo(null); setProbeError(null);
-    if (!/^https?:\/\/\S+/i.test(u)) return;
+    if (!/^https?:\/\/\S+/i.test(u) || isHls) return;
     const my = ++seq.current;
     setProbing(true);
     const t = setTimeout(async () => {
       try {
-        const r = await api.probe(u);
-        if (my === seq.current) { setInfo(r); setFileName(r.fileName); }
+        const r = await api.probe(u, external?.token, external?.referrer);
+        if (my === seq.current) { setInfo(r); setFileName((f) => f || r.fileName); }
       } catch (e) {
         if (my === seq.current) setProbeError((e as Error).message);
       } finally {
@@ -54,15 +56,16 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
       await api.add({
         url: url.trim(), fileName: fileName.trim() || null, saveDir: saveDir.trim() || null,
         connections, queueId, expectedSha256: sha.trim() || null, startPaused,
-      });
+        referrer: external?.referrer ?? null,
+      }, external?.token);
       onAdded(); onClose();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
   const validUrl = /^https?:\/\/\S+/i.test(url.trim());
   return (
-    <Modal title="Yeni indirme" onClose={onClose} width={620} footer={<>
-      <button className="btn btn-ghost" onClick={onClose}>İptal</button>
+    <Modal title={external ? (isHls ? "Tarayıcıdan video (HLS)" : "Tarayıcıdan indirme") : "Yeni indirme"} onClose={() => { if (external) api.discardPending(external.token); onClose(); }} width={620} footer={<>
+      <button className="btn btn-ghost" onClick={() => { if (external) api.discardPending(external.token); onClose(); }}>İptal</button>
       <button className="btn btn-ghost" disabled={!validUrl || busy} onClick={() => submit(true)} title="Listeye ekle, sonra başlat"><Clock size={15} /> Daha sonra</button>
       <button className="btn btn-primary" disabled={!validUrl || busy} onClick={() => submit(false)}>
         {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Başlat
@@ -76,6 +79,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         <div><div className="muted">Tür</div><div className="font-semibold">{info ? `${fileType(info.fileName)}${info.mimeType ? ` · ${info.mimeType}` : ""}` : "—"}</div></div>
         <div><div className="muted">Devam ettirme</div><div className="font-semibold">{info ? (info.resumable ? <span className="text-ok">Destekleniyor</span> : <span className="text-wait">Desteklenmiyor (tek bağlantı)</span>) : "—"}</div></div>
       </div>
+      {isHls && <div className="mb-2 text-[12px] muted">Akış parçaları indirilip tek dosyada birleştirilecek. Toplam boyut indirme sırasında tahmin edilir.</div>}
       {probing && <div className="flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> Dosya bilgileri alınıyor…</div>}
       {probeError && <div className="text-[12px] text-wait">Bilgi alınamadı: {probeError}. Yine de eklenebilir.</div>}
       <Field label="Dosya adı"><input className="field" value={fileName} onChange={(e) => setFileName(e.target.value)} placeholder="Sunucudan alınacak" /></Field>

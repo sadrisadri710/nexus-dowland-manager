@@ -15,7 +15,7 @@ import { Queues } from "./pages/Queues";
 import { History } from "./pages/History";
 import { Scheduler } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/SettingsPage";
-import { api, inTauri, onAfterDone, onEngine } from "./lib/api";
+import { api, inTauri, onAfterDone, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
 import { setLanguage, t } from "./lib/i18n";
 import type { AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
@@ -52,6 +52,7 @@ export default function App() {
   const [unseenErrors, setUnseenErrors] = useState(0);
   const [afterDone, setAfterDone] = useState<{ action: AfterDone; left: number } | null>(null);
   const [afterRev, setAfterRev] = useState(0);
+  const [external, setExternal] = useState<ExternalAdd | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2600); };
 
   const reload = useCallback(async () => {
@@ -91,6 +92,10 @@ export default function App() {
   }, [downloads]);
 
   // "İndirmeler bitince" geri sayımı: kullanıcı iptal edebilir.
+  // Tarayıcı uzantısından gelen indirme: onay penceresini aç.
+  useEffect(() => onExternalAdd((e) => { setExternal(e); setNewUrl(e.url); }), []);
+  // Uygulama tarayıcı tarafından başlatıldıysa olay arayüz hazır olmadan gelmiş olabilir.
+  useEffect(() => { if (inTauri) api.pendingExternal().then((l) => { if (l.length) { setExternal(l[0]); setNewUrl(l[0].url); } }).catch(() => {}); }, []);
   useEffect(() => onAfterDone((action) => setAfterDone({ action, left: 60 })), []);
   useEffect(() => {
     if (!afterDone) return;
@@ -197,7 +202,7 @@ export default function App() {
         </main>
       </div>
       {newUrl !== null && settings && (
-        <NewDownloadDialog initialUrl={newUrl} queues={queues} settings={settings} onClose={() => setNewUrl(null)} onAdded={() => { reload(); flash("İndirme eklendi."); }} />
+        <NewDownloadDialog key={external?.token ?? "manual"} initialUrl={newUrl} external={external} queues={queues} settings={settings} onClose={() => { setNewUrl(null); setExternal(null); }} onAdded={() => { reload(); flash("İndirme eklendi."); }} />
       )}
       {detailId && <DetailDialog id={detailId} onClose={() => setDetailId(null)} categoryName={(c) => categories.find((x) => x.id === c)?.name ?? c} />}
       {toDelete && (

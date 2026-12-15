@@ -152,15 +152,33 @@ pub fn recent_errors(state: State<AppState>, download_id: Option<String>) -> Cmd
 // ---------------- indirme komutları ----------------
 
 #[tauri::command]
-pub async fn probe_url(state: State<'_, AppState>, url: String, referrer: Option<String>) -> CmdResult<ProbeResult> {
+pub async fn probe_url(state: State<'_, AppState>, url: String, referrer: Option<String>, token: Option<String>) -> CmdResult<ProbeResult> {
     let engine = state.engine.clone();
-    engine.probe(&url, referrer.as_deref()).await.map_err(ui)
+    // Uzantıdan gelen istekte tarayıcının çerezleriyle bilgi al (oturum gerektiren siteler).
+    let headers = token
+        .and_then(|t| state.pending.lock().unwrap().get(&t).map(|p| nexus_core::engine::probe::browser_headers(p.cookies.as_deref(), p.user_agent.as_deref())))
+        .unwrap_or_default();
+    engine.probe_with(&url, referrer.as_deref(), &headers).await.map_err(ui)
 }
 
 #[tauri::command]
-pub async fn add_download(state: State<'_, AppState>, request: NewDownload) -> CmdResult<Download> {
+pub async fn add_download(state: State<'_, AppState>, request: NewDownload, token: Option<String>) -> CmdResult<Download> {
+    let mut request = request;
+    // Uzantıdan gelen istekse tarayıcı oturum bilgilerini (çerez, User-Agent, medya türü) geri ekle.
+    if let Some(p) = token.and_then(|t| state.pending.lock().unwrap().remove(&t)) {
+        request.cookies = p.cookies;
+        request.user_agent = p.user_agent;
+        request.media_kind = p.media_kind;
+        request.referrer = request.referrer.or(p.referrer);
+        request.source = p.source;
+    }
     let engine = state.engine.clone();
     engine.add(request).await.map_err(ui)
+}
+
+#[tauri::command]
+pub fn discard_pending(state: State<AppState>, token: String) {
+    state.pending.lock().unwrap().remove(&token);
 }
 
 #[tauri::command]
@@ -346,4 +364,13 @@ pub async fn test_proxy(settings: Settings) -> CmdResult<u64> {
         .await
         .map(|ms| ms as u64)
         .map_err(ui)
+}
+
+/// Arayüz açılmadan önce uzantıdan gelmiş, onay bekleyen indirmeler.
+#[tauri::command]
+pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAdd> {
+    state.pending.lock().unwrap().iter().map(|(token, r)| crate::bridge::ExternalAdd {
+        token: token.clone(), url: r.url.clone(), file_name: r.file_name.clone(), referrer: r.referrer.clone(),
+        source: r.source.clone(), media_kind: r.media_kind.clone(), start_paused: r.start_paused,
+    }).collect()
 }

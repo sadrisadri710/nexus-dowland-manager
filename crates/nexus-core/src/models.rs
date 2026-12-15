@@ -81,6 +81,9 @@ pub struct Download {
     pub error: Option<String>,
     pub retry_count: u32,
     pub source: String,
+    /// "file" | "hls"
+    #[serde(default = "default_kind")]
+    pub media_kind: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
@@ -100,6 +103,17 @@ pub struct NewDownload {
     pub start_paused: bool,
     #[serde(default = "default_source")]
     pub source: String,
+    /// Tarayıcıdan gelen çerezler: yalnızca bellekte tutulur, veritabanına yazılmaz.
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    /// "file" | "hls"
+    #[serde(default)]
+    pub media_kind: Option<String>,
+}
+fn default_kind() -> String {
+    "file".into()
 }
 fn default_source() -> String {
     "manual".into()

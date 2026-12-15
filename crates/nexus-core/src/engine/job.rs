@@ -67,6 +67,9 @@ impl SegState {
     pub fn remaining(&self) -> Option<u64> {
         self.end().map(|e| (e + 1).saturating_sub(self.pos()))
     }
+    pub fn new_public(idx: u32, start: u64, end: Option<u64>, downloaded: u64, done: bool) -> Self {
+        Self::new(idx, start, end, downloaded, done)
+    }
     fn to_row(&self, id: &str) -> Segment {
         Segment {
             download_id: id.into(),
@@ -108,6 +111,8 @@ pub struct JobConfig {
 
 pub struct JobCtx {
     pub client: Client,
+    /// Çerez / User-Agent gibi tarayıcıdan gelen ek başlıklar.
+    pub headers: reqwest::header::HeaderMap,
     pub db: Database,
     pub limiters: Vec<Arc<RateLimiter>>,
     pub cancel: CancellationToken,
@@ -155,13 +160,17 @@ fn stopped(ctx: &JobCtx) -> Option<StopReason> {
 }
 
 pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
+    if ctx.db.get_download(&id)?.media_kind == "hls" {
+        tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;
+        return super::hls::run(ctx, id).await;
+    }
     let mut d = ctx.db.get_download(&id)?;
     tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;
     let part = part_path(&ctx.cfg.temp_dir, &id);
 
     // 1) Bilgi al. Sunucu dosyayı değiştirdiyse baştan başla.
     ctx.db.set_status(&id, DownloadStatus::Probing, None)?;
-    let p = probe(&ctx.client, &d.url, d.referrer.as_deref()).await?;
+    let p = probe(&ctx.client, &d.url, d.referrer.as_deref(), &ctx.headers).await?;
     let mut segs = ctx.db.get_segments(&id)?;
     let part_ok = tokio::fs::metadata(&part).await.is_ok();
     let changed = (d.etag.is_some() && p.etag.is_some() && d.etag != p.etag)
@@ -409,7 +418,7 @@ async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, seg: 
             return Ok(());
         }
     }
-    let mut req = ctx.client.get(url);
+    let mut req = ctx.client.get(url).headers(ctx.headers.clone());
     if let Some(r) = &d.referrer {
         req = req.header(header::REFERER, r);
     }

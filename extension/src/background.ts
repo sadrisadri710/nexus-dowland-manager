@@ -61,6 +61,9 @@ chrome.downloads.onCreated.addListener(async (item) => {
 
   // Karar verilirken Chrome'un veri indirmesini durdur.
   await chrome.downloads.pause(item.id).catch(() => {});
+  // Küçük dosyalar duraklatılamadan bitmiş olabilir: Chrome zaten indirdiyse ikinci kez indirme.
+  const [now] = await chrome.downloads.search({ id: item.id });
+  if (!now || now.state === "complete") return;
   if (s.askBeforeDownload && (await askUser(item)) === "chrome") {
     await chrome.downloads.resume(item.id).catch(() => {});
     return;

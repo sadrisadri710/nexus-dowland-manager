@@ -29,8 +29,10 @@ export const api = {
   listSiteRules: () => call<SiteRule[]>("list_site_rules"),
   addSiteRule: (pattern: string, action: string) => call<number>("add_site_rule", { pattern, action }),
   deleteSiteRule: (id: number) => call<void>("delete_site_rule", { id }),
-  probe: (url: string) => call<ProbeResult>("probe_url", { url, referrer: null }),
-  add: (request: NewDownload) => call<Download>("add_download", { request: { source: "manual", startPaused: false, ...request } }),
+  probe: (url: string, token?: string | null, referrer?: string | null) => call<ProbeResult>("probe_url", { url, referrer: referrer ?? null, token: token ?? null }),
+  add: (request: NewDownload, token?: string | null) => call<Download>("add_download", { request: { source: "manual", startPaused: false, ...request }, token: token ?? null }),
+  pendingExternal: () => call<ExternalAdd[]>("pending_external"),
+  discardPending: (token: string) => call<void>("discard_pending", { token }),
   start: (id: string) => call<void>("start_download", { id }),
   pause: (id: string) => call<void>("pause_download", { id }),
   cancel: (id: string) => call<void>("cancel_download", { id }),
@@ -63,5 +65,12 @@ export function onEngine(cb: (e: EngineEvent) => void): () => void {
 export function onAfterDone(cb: (action: AfterDone) => void): () => void {
   if (!inTauri) return () => {};
   const p = listen<AfterDone>("after-done", (ev) => cb(ev.payload));
+  return () => { p.then((un) => un()); };
+}
+
+export interface ExternalAdd { token: string; url: string; fileName: string | null; referrer: string | null; source: string; mediaKind: string | null; startPaused: boolean; }
+export function onExternalAdd(cb: (e: ExternalAdd) => void): () => void {
+  if (!inTauri) return () => {};
+  const p = listen<ExternalAdd>("external-add", (ev) => cb(ev.payload));
   return () => { p.then((un) => un()); };
 }

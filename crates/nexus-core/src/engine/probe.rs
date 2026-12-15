@@ -97,11 +97,11 @@ fn total_from_content_range(v: &str) -> Option<u64> {
     v.rsplit('/').next()?.trim().parse().ok()
 }
 
-pub async fn probe(client: &Client, raw_url: &str, referrer: Option<&str>) -> Result<ProbeResult> {
+pub async fn probe(client: &Client, raw_url: &str, referrer: Option<&str>, extra: &HeaderMap) -> Result<ProbeResult> {
     let u = validate_url(raw_url)?;
     // Range: bytes=0-0 ile GET hem boyutu hem Range desteğini tek istekte söyler;
     // HEAD'i desteklemeyen sunucularda da çalışır.
-    let mut req = client.get(u.clone()).header(header::RANGE, "bytes=0-0");
+    let mut req = client.get(u.clone()).headers(extra.clone()).header(header::RANGE, "bytes=0-0");
     if let Some(r) = referrer {
         req = req.header(header::REFERER, r);
     }
@@ -210,4 +210,20 @@ mod tests {
         assert!(validate_url("dosya.zip").is_err());
         assert!(validate_url("https://example.com/a.zip").is_ok());
     }
+}
+
+/// Tarayıcıdan gelen çerez ve User-Agent başlıkları.
+pub fn browser_headers(cookies: Option<&str>, user_agent: Option<&str>) -> HeaderMap {
+    let mut h = HeaderMap::new();
+    if let Some(c) = cookies.filter(|c| !c.is_empty()) {
+        if let Ok(v) = header::HeaderValue::from_str(c) {
+            h.insert(header::COOKIE, v);
+        }
+    }
+    if let Some(ua) = user_agent.filter(|u| !u.is_empty()) {
+        if let Ok(v) = header::HeaderValue::from_str(ua) {
+            h.insert(header::USER_AGENT, v);
+        }
+    }
+    h
 }

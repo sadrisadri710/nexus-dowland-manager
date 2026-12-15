@@ -16,7 +16,7 @@ async fn main() {
     let eng = Engine::new(db, dir.join("data"), dir.join("Downloads")).unwrap();
     eng.spawn_background();
     let mut rx = eng.subscribe();
-    let d = eng.add(NewDownload { url, file_name: None, save_dir: None, connections: conns, queue_id: None, referrer: None, expected_sha256: None, start_paused: false, source: "cli".into() }).await.unwrap();
+    let d = eng.add(NewDownload { url, file_name: None, save_dir: None, connections: conns, queue_id: None, referrer: None, expected_sha256: None, start_paused: false, source: "cli".into(), cookies: None, user_agent: None, media_kind: None }).await.unwrap();
     println!("{} | boyut: {:?} | Range: {} | bağlantı: {}", d.file_name, d.total_size, d.resumable, d.connections);
     let t = Instant::now();
     loop {

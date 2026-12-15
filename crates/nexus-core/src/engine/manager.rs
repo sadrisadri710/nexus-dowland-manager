@@ -64,6 +64,8 @@ pub struct Engine {
     global: Arc<RateLimiter>,
     queue_limiters: Mutex<HashMap<String, Arc<RateLimiter>>>,
     active: Mutex<HashMap<String, Arc<Active>>>,
+    /// Tarayıcı oturum başlıkları (çerez). Güvenlik için yalnızca bellekte.
+    extra_headers: Mutex<HashMap<String, reqwest::header::HeaderMap>>,
     events: broadcast::Sender<EngineEvent>,
     wake: Notify,
 }
@@ -129,6 +131,7 @@ impl Engine {
             client: RwLock::new(client),
             queue_limiters: Mutex::new(HashMap::new()),
             active: Mutex::new(HashMap::new()),
+            extra_headers: Mutex::new(HashMap::new()),
             events: tx,
             wake: Notify::new(),
         });
@@ -195,15 +198,29 @@ impl Engine {
     }
 
     pub async fn probe(&self, url: &str, referrer: Option<&str>) -> Result<ProbeResult> {
+        self.probe_with(url, referrer, &reqwest::header::HeaderMap::new()).await
+    }
+
+    pub async fn probe_with(&self, url: &str, referrer: Option<&str>, headers: &reqwest::header::HeaderMap) -> Result<ProbeResult> {
         let client = self.client.read().unwrap().clone();
-        probe::probe(&client, url, referrer).await
+        probe::probe(&client, url, referrer, headers).await
+    }
+
+    /// Aktif indirmelerin anlık durumu ve toplam hız.
+    pub fn live_all(&self) -> (Vec<LiveProgress>, u64) {
+        let actives: Vec<(String, Arc<Active>)> = self.active.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let items: Vec<LiveProgress> = actives.iter().map(|(id, a)| self.snapshot(id, a)).collect();
+        let total = items.iter().map(|i| i.speed).sum();
+        (items, total)
     }
 
     // ---------------- komutlar ----------------
 
     pub async fn add(&self, req: NewDownload) -> Result<Download> {
         let url = probe::validate_url(&req.url)?;
-        let info = self.probe(url.as_str(), req.referrer.as_deref()).await.ok();
+        let headers = probe::browser_headers(req.cookies.as_deref(), req.user_agent.as_deref());
+        let media_kind = match req.media_kind.as_deref() { Some("hls") => "hls", _ => "file" }.to_string();
+        let info = if media_kind == "file" { self.probe_with(url.as_str(), req.referrer.as_deref(), &headers).await.ok() } else { None };
         let settings = self.settings();
         let cats = self.db.list_categories()?;
         let name = req
@@ -252,11 +269,15 @@ impl Engine {
             error: None,
             retry_count: 0,
             source: req.source,
+            media_kind,
             created_at: now,
             updated_at: now,
             completed_at: None,
         };
         self.db.insert_download(&d)?;
+        if !headers.is_empty() {
+            self.extra_headers.lock().unwrap().insert(d.id.clone(), headers);
+        }
         self.db.add_history(&d.id, "added", Some(&d.url), 0)?;
         self.emit(EngineEvent::Added { id: d.id.clone() });
         self.wake.notify_one();
@@ -305,6 +326,7 @@ impl Engine {
 
     async fn finish_cancel(&self, id: &str) -> Result<()> {
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.hls"))).await;
         self.db.replace_segments(id, &[])?;
         let mut d = self.db.get_download(id)?;
         d.downloaded = 0;
@@ -327,6 +349,7 @@ impl Engine {
             }
         }
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.hls"))).await;
         self.db.replace_segments(id, &[])?;
         let mut d = self.db.get_download(id)?;
         d.downloaded = 0;
@@ -358,6 +381,7 @@ impl Engine {
             let _ = tokio::fs::remove_file(PathBuf::from(&d.save_dir).join(&d.file_name)).await;
         }
         self.db.delete_download(id)?;
+        self.extra_headers.lock().unwrap().remove(id);
         self.emit(EngineEvent::Removed { id: id.into() });
         Ok(())
     }
@@ -553,6 +577,7 @@ impl Engine {
         let s = self.settings();
         let ctx = Arc::new(JobCtx {
             client: self.client.read().unwrap().clone(),
+            headers: self.extra_headers.lock().unwrap().get(&d.id).cloned().unwrap_or_default(),
             db: self.db.clone(),
             limiters: vec![self.global.clone(), self.queue_limiter(&qid, queue_limit), active.limiter.clone()],
             cancel: active.cancel.clone(),
@@ -582,6 +607,7 @@ impl Engine {
     async fn on_finished(&self, id: &str, res: Result<Outcome>) {
         match res {
             Ok(Outcome::Completed(_)) => {
+                self.extra_headers.lock().unwrap().remove(id);
                 self.emit(EngineEvent::Changed { id: id.into(), status: DownloadStatus::Completed, error: None });
             }
             Ok(Outcome::Stopped(StopReason::Cancel)) => {

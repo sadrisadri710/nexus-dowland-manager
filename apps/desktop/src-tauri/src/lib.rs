@@ -1,3 +1,4 @@
+mod bridge;
 mod commands;
 mod power;
 mod state;
@@ -125,6 +126,7 @@ pub fn run() {
                 }
             }
             tauri::async_runtime::spawn(pump_events(app.handle().clone()));
+            bridge::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -174,6 +176,8 @@ pub fn run() {
             commands::export_config,
             commands::import_config,
             commands::quit_app,
+            commands::discard_pending,
+            commands::pending_external,
             commands::set_proxy_password,
             commands::test_proxy,
         ])

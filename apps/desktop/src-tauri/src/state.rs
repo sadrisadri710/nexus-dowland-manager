@@ -13,6 +13,8 @@ pub struct AppState {
     /// "none" | "quit" | "sleep" | "shutdown" — yalnızca bu oturum için (IDM'deki gibi).
     pub after_done: Mutex<String>,
     pub quitting: AtomicBool,
+    /// Uzantıdan gelen ve kullanıcı onayı bekleyen indirmeler (çerezler burada kalır).
+    pub pending: Mutex<std::collections::HashMap<String, nexus_core::models::NewDownload>>,
 }
 
 impl AppState {
@@ -23,7 +25,7 @@ impl AppState {
         tracing::info!("veritabanı: {}", db_path.display());
         let default_download_dir = dirs::download_dir().unwrap_or_else(|| data_dir.join("Downloads"));
         let engine = Engine::new(db, data_dir.clone(), default_download_dir.clone())?;
-        Ok(Self { engine, data_dir, db_path, default_download_dir, after_done: Mutex::new("none".into()), quitting: AtomicBool::new(false) })
+        Ok(Self { engine, data_dir, db_path, default_download_dir, after_done: Mutex::new("none".into()), quitting: AtomicBool::new(false), pending: Mutex::new(Default::default()) })
     }
 
     pub fn db(&self) -> &Database {

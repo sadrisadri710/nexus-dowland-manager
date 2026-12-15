@@ -40,6 +40,25 @@ async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
     });
     let if_range = text.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("if-range: ").map(|v| v.trim().to_string()));
 
+    if path.starts_with("/hls/") {
+        // 5 parçalı bitmiş (VOD) HLS akışı; her parça gövdenin 1/5'i.
+        let part = body.len() / 5;
+        let (ct, data): (&str, Vec<u8>) = if path.ends_with("master.m3u8") {
+            ("application/vnd.apple.mpegurl", b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900\nindex.m3u8\n".to_vec())
+        } else if path.ends_with("index.m3u8") {
+            let mut t = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n");
+            for i in 0..5 { t.push_str(&format!("#EXTINF:4,\nseg{i}.ts\n")); }
+            t.push_str("#EXT-X-ENDLIST\n");
+            ("application/vnd.apple.mpegurl", t.into_bytes())
+        } else if let Some(i) = path.strip_prefix("/hls/seg").and_then(|r| r.strip_suffix(".ts")).and_then(|n| n.parse::<usize>().ok()) {
+            let end = if i == 4 { body.len() } else { (i + 1) * part };
+            ("video/mp2t", body[i * part..end].to_vec())
+        } else { ("text/plain", vec![]) };
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+        let _ = s.write_all(head.as_bytes()).await;
+        let _ = s.write_all(&data).await;
+        return;
+    }
     if path.starts_with("/missing") {
         let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
         return;
@@ -134,7 +153,7 @@ async fn wait_status(eng: &Engine, id: &str, want: &[DownloadStatus], secs: u64)
 fn sha(b: &[u8]) -> String { hex::encode(Sha256::digest(b)) }
 
 fn new(url: String) -> NewDownload {
-    NewDownload { url, file_name: None, save_dir: None, connections: None, queue_id: None, referrer: None, expected_sha256: None, start_paused: false, source: "test".into() }
+    NewDownload { url, file_name: None, save_dir: None, connections: None, queue_id: None, referrer: None, expected_sha256: None, start_paused: false, source: "test".into(), cookies: None, user_agent: None, media_kind: None }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -385,4 +404,22 @@ async fn dynamic_split_survives_restart() {
     let d = eng.db().get_download(&id).unwrap();
     assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
     assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_hls_stream() {
+    let body = data(1024 * 1024 + 17);
+    let (base, _c) = server(body.clone()).await;
+    let e = env();
+    let eng = engine(&e, |_| {});
+    let mut req = new(format!("{base}/hls/master.m3u8"));
+    req.media_kind = Some("hls".into());
+    req.file_name = Some("Deneme Videosu.ts".into());
+    let d = eng.add(req).await.unwrap();
+    wait_status(&eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 30).await;
+    let d = eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(d.file_name, "Deneme Videosu.ts");
+    let got = std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap();
+    assert_eq!(sha(&got), sha(&body), "parçalar doğru sırayla birleştirilmeli");
 }

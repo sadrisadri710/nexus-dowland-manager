@@ -21,6 +21,8 @@ hex = "0.4"
 fs2 = "0.4"
 url = "2"
 percent-encoding = "2"
+interprocess = { version = "2", features = ["tokio"] }
+whoami = "1"
 
 [dev-dependencies]
 tempfile = "3"

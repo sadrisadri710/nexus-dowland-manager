@@ -138,6 +138,8 @@ const MIGRATIONS: &[&str] = &[
         enabled INTEGER NOT NULL DEFAULT 1
     );
     "#,
+    // v2 — medya türü (HLS akışları)
+    r#"ALTER TABLE downloads ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'file';"#,
 ];
 
 #[derive(Clone)]
@@ -158,7 +160,7 @@ fn json_vec<T: serde::de::DeserializeOwned>(s: String) -> Vec<T> {
     serde_json::from_str(&s).unwrap_or_default()
 }
 
-const DOWNLOAD_COLS: &str = "id,url,final_url,file_name,save_dir,category,mime_type,total_size,downloaded,status,resumable,connections,queue_id,priority,speed_limit,etag,last_modified,referrer,expected_sha256,sha256,error,retry_count,source,created_at,updated_at,completed_at";
+const DOWNLOAD_COLS: &str = "id,url,final_url,file_name,save_dir,category,mime_type,total_size,downloaded,status,resumable,connections,queue_id,priority,speed_limit,etag,last_modified,referrer,expected_sha256,sha256,error,retry_count,source,created_at,updated_at,completed_at,media_kind";
 
 fn row_to_download(r: &Row) -> rusqlite::Result<Download> {
     Ok(Download {
@@ -188,6 +190,7 @@ fn row_to_download(r: &Row) -> rusqlite::Result<Download> {
         created_at: parse_ts(r.get(23)?),
         updated_at: parse_ts(r.get(24)?),
         completed_at: parse_ts_opt(r.get(25)?),
+        media_kind: r.get(26)?,
     })
 }
 
@@ -279,13 +282,14 @@ impl Database {
     pub fn insert_download(&self, d: &Download) -> Result<()> {
         let conn = self.lock();
         conn.execute(
-            &format!("INSERT INTO downloads ({DOWNLOAD_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)"),
+            &format!("INSERT INTO downloads ({DOWNLOAD_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)"),
             params![
                 d.id, d.url, d.final_url, d.file_name, d.save_dir, d.category, d.mime_type,
                 d.total_size.map(|v| v as i64), d.downloaded as i64, d.status.as_str(), d.resumable,
                 d.connections, d.queue_id, d.priority, d.speed_limit as i64, d.etag, d.last_modified,
                 d.referrer, d.expected_sha256, d.sha256, d.error, d.retry_count, d.source,
                 d.created_at.to_rfc3339(), d.updated_at.to_rfc3339(), d.completed_at.map(|t| t.to_rfc3339()),
+                d.media_kind,
             ],
         )?;
         Ok(())
@@ -730,7 +734,7 @@ mod tests {
             downloaded: 0, status: DownloadStatus::Downloading, resumable: true, connections: 8,
             queue_id: Some("main".into()), priority: 0, speed_limit: 0, etag: None, last_modified: None,
             referrer: None, expected_sha256: None, sha256: None, error: None, retry_count: 0,
-            source: "manual".into(), created_at: t, updated_at: t, completed_at: None,
+            source: "manual".into(), media_kind: "file".into(), created_at: t, updated_at: t, completed_at: None,
         }
     }
 

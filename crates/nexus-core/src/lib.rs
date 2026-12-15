@@ -8,6 +8,7 @@ pub mod categories;
 pub mod db;
 pub mod engine;
 pub mod error;
+pub mod ipc;
 pub mod models;
 pub mod secrets;
 pub mod settings;
