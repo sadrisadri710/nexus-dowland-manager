@@ -140,6 +140,8 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v2 — medya türü (HLS akışları)
     r#"ALTER TABLE downloads ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'file';"#,
+    // v3: .bin genel bir ikili dosya uzantısı; "Oyunlar" yerine "Diğer"e düşsün (kullanıcı değiştirmediyse).
+    r#"UPDATE categories SET extensions='["iso","cue","nsp","xci"]' WHERE id='game' AND extensions='["iso","bin","cue","nsp","xci"]';"#,
 ];
 
 #[derive(Clone)]

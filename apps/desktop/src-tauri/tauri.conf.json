@@ -52,6 +52,12 @@
         "language": [
           "tr-TR",
           "en-US"
+        ],
+        "fragmentPaths": [
+          "windows/native-host-cleanup.wxs"
+        ],
+        "componentRefs": [
+          "NexusNativeHostCleanup"
         ]
       }
     },

@@ -9,7 +9,7 @@ const DEFAULTS: &[(&str, &str, &str, &str, &[&str])] = &[
     ("document", "Belge", "Belgeler", "file", &["doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "txt", "rtf", "csv", "epub"]),
     ("archive", "Sıkıştırılmış", "Arşivler", "archive", &["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "zst", "cab"]),
     ("program", "Program", "Programlar", "package", &["exe", "msi", "msix", "appx", "apk", "dmg", "pkg", "deb", "rpm", "appimage", "bat"]),
-    ("game", "Oyun", "Oyunlar", "gamepad", &["iso", "bin", "cue", "nsp", "xci"]),
+    ("game", "Oyun", "Oyunlar", "gamepad", &["iso", "cue", "nsp", "xci"]),
     ("other", "Diğer", "Diğer", "folder", &[]),
 ];
 

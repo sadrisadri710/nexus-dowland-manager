@@ -22,6 +22,9 @@ struct Counters {
     max_parallel: AtomicUsize,
     current: AtomicUsize,
     etag_version: AtomicUsize,
+    limited_cur: AtomicUsize,
+    limited_max: AtomicUsize,
+    throttled: AtomicUsize,
 }
 
 async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
@@ -63,6 +66,18 @@ async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
         let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
         return;
     }
+    // /limited: sunucu aynı anda en çok 2 aktarıma izin verir, fazlasına 429 + Retry-After döner.
+    let limited = path.starts_with("/limited") && range.as_deref() != Some("0-0");
+    if limited {
+        let n = c.limited_cur.fetch_add(1, Ordering::SeqCst) + 1;
+        if n > 2 {
+            c.limited_cur.fetch_sub(1, Ordering::SeqCst);
+            c.throttled.fetch_add(1, Ordering::SeqCst);
+            let _ = s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return;
+        }
+        c.limited_max.fetch_max(n, Ordering::SeqCst);
+    }
     let supports_range = !path.starts_with("/norange");
     let etag = format!("\"v{}\"", c.etag_version.load(Ordering::SeqCst));
     let total = body.len();
@@ -90,7 +105,7 @@ async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
     c.max_parallel.fetch_max(cur, Ordering::SeqCst);
     let slice = &body[start..=end];
     // /uneven: ilk parça hızlı, diğerleri yavaş → dinamik bölme tetiklenir.
-    let slow = path.starts_with("/slow") || (path.starts_with("/uneven") && start != 0);
+    let slow = path.starts_with("/slow") || path.starts_with("/limited") || (path.starts_with("/uneven") && start != 0);
     // /flaky: ilk 4 büyük aktarım ortasında bağlantı kopar.
     let drop_at = if path.starts_with("/flaky") && len > 1000 && c.flaky_hits.fetch_add(1, Ordering::SeqCst) < 4 { Some(len / 3) } else { None };
     let mut sent = 0;
@@ -101,6 +116,7 @@ async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
         if slow { tokio::time::sleep(Duration::from_millis(30)).await; }
     }
     c.current.fetch_sub(1, Ordering::SeqCst);
+    if limited { c.limited_cur.fetch_sub(1, Ordering::SeqCst); }
 }
 
 async fn server(body: Arc<Vec<u8>>) -> (String, Arc<Counters>) {
@@ -422,4 +438,23 @@ async fn downloads_hls_stream() {
     assert_eq!(d.file_name, "Deneme Videosu.ts");
     let got = std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap();
     assert_eq!(sha(&got), sha(&body), "parçalar doğru sırayla birleştirilmeli");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn adapts_to_server_connection_limit() {
+    // 8 bağlantıyla başlar; sunucu 2'den fazlasına 429 verir. İndirme hata vermeden,
+    // bağlantı sayısını düşürerek tamamlanmalı.
+    let body = data(6 * 1024 * 1024 + 77);
+    let (base, c) = server(body.clone()).await;
+    let e = env();
+    let eng = engine(&e, |s| s.connection.max_retries = 3);
+    let d = eng.add(new(format!("{base}/limited/sinirli.zip"))).await.unwrap();
+    wait_status(&eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 90).await;
+    let d = eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert!(c.throttled.load(Ordering::SeqCst) >= 1, "sunucu en az bir kez sınırlamalı");
+    assert!(c.limited_max.load(Ordering::SeqCst) <= 2);
+    assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
+    let hist = eng.db().history_for(&d.id).unwrap();
+    assert!(hist.iter().any(|h| h.event == "throttled"), "bağlantı düşürme geçmişe yazılmalı");
 }

@@ -40,7 +40,8 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
           </thead>
           <tbody>
             {items.map((d) => {
-              const l = live[d.id];
+              // Sürdürmenin ilk anında motor parçaları henüz yüklemediyse canlı değer 0 gelir; kayıtlı değeri göster.
+              const l = live[d.id] && (live[d.id].downloaded > 0 || d.downloaded === 0) ? live[d.id] : undefined;
               const done = l?.downloaded ?? d.downloaded;
               const total = l?.total ?? d.totalSize;
               const p = d.status === "completed" ? 100 : percent(done, total);

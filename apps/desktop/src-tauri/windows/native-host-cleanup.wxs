@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSI kaldırılırken tarayıcı köprüsü kayıtlarını (HKCU) temizler. Kayıtları uygulama ilk açılışta yazar. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="NexusNativeHostCleanup" Guid="{FECA54B5-614B-4C95-8D78-530424164415}">
+        <RegistryValue Root="HKCU" Key="Software\NexusDownloadManager" Name="MsiInstalled" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\NexusDownloadManager" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Google\Chrome\NativeMessagingHosts\com.nexusdm.host" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Microsoft\Edge\NativeMessagingHosts\com.nexusdm.host" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.nexusdm.host" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Chromium\NativeMessagingHosts\com.nexusdm.host" Action="removeOnUninstall" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

@@ -3,7 +3,7 @@
 
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -89,9 +89,21 @@ pub struct Progress {
     pub total: AtomicU64, // 0 = bilinmiyor
     /// 0 = indiriliyor, 1 = doğrulanıyor (SHA-256), 2 = taşınıyor
     pub phase: AtomicU8,
+    /// Sunucu sınırlaması (429/503) sonrası izin verilen en çok bağlantı; 0 = sınır yok.
+    pub conn_cap: AtomicU32,
+    /// Bu ana kadar (UNIX ms) yeni bağlantı açma: sunucunun Retry-After isteği.
+    pub throttle_until: AtomicU64,
 }
 
 impl Progress {
+    fn active_workers(&self) -> usize {
+        self.segments.lock().unwrap().iter().filter(|s| s.active.load(Ordering::Acquire)).count()
+    }
+    fn throttle_wait(&self) -> Duration {
+        let until = self.throttle_until.load(Ordering::Acquire);
+        Duration::from_millis(until.saturating_sub(now_ms()))
+    }
+
     pub fn downloaded(&self) -> u64 {
         self.segments.lock().unwrap().iter().map(|s| s.downloaded.load(Ordering::Acquire)).sum()
     }
@@ -310,13 +322,45 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
 
 async fn run_workers(ctx: &Arc<JobCtx>, d: &Download, part: &Path) -> Result<()> {
     let mut set: JoinSet<Result<()>> = JoinSet::new();
-    let pending: Vec<Arc<SegState>> = ctx.progress.segments.lock().unwrap().iter().filter(|s| !s.done.load(Ordering::Acquire)).cloned().collect();
     let max_workers = d.connections.max(1) as usize;
-    for s in pending.iter().take(max_workers) {
-        spawn_worker(&mut set, ctx.clone(), d.clone(), part.to_path_buf(), s.clone());
-    }
+    let cap = |ctx: &JobCtx| match ctx.progress.conn_cap.load(Ordering::Acquire) {
+        0 => max_workers,
+        c => (c as usize).min(max_workers),
+    };
+    // Boş bağlantılara iş ver: önce başlamamış parçalar, izin varsa dinamik bölme.
+    let fill = |set: &mut JoinSet<Result<()>>, allow_split: bool| {
+        let limit = cap(ctx);
+        let segs = ctx.progress.segments.lock().unwrap().clone();
+        for s in segs.iter().filter(|s| !s.done.load(Ordering::Acquire) && !s.active.load(Ordering::Acquire)) {
+            if set.len() >= limit {
+                return;
+            }
+            spawn_worker(set, ctx.clone(), d.clone(), part.to_path_buf(), s.clone());
+        }
+        if allow_split && d.resumable && ctx.cfg.segmented && set.len() < limit {
+            if let Some(new_seg) = split_largest(&ctx.progress) {
+                spawn_worker(set, ctx.clone(), d.clone(), part.to_path_buf(), new_seg);
+            }
+        }
+    };
+    fill(&mut set, false);
     let mut first_err: Option<NexusError> = None;
-    while let Some(res) = set.join_next().await {
+    loop {
+        if set.is_empty() {
+            let pending = ctx.progress.segments.lock().unwrap().iter().any(|s| !s.done.load(Ordering::Acquire));
+            if !pending || ctx.cancel.is_cancelled() || first_err.is_some() {
+                break;
+            }
+            // Tüm bağlantılar sunucu sınırlaması nedeniyle geri çekildi: bekle, tek bağlantıyla sürdür.
+            let wait = ctx.progress.throttle_wait().max(Duration::from_secs(1));
+            tokio::select! {
+                _ = ctx.cancel.cancelled() => break,
+                _ = tokio::time::sleep(wait) => {}
+            }
+            fill(&mut set, false);
+            continue;
+        }
+        let res = set.join_next().await.expect("küme boş değil");
         match res {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
@@ -337,14 +381,9 @@ async fn run_workers(ctx: &Arc<JobCtx>, d: &Download, part: &Path) -> Result<()>
         if ctx.cancel.is_cancelled() {
             continue;
         }
-        // Boş kalan bağlantıya iş ver: önce başlamamış parçalar, sonra dinamik bölme.
-        let segs = ctx.progress.segments.lock().unwrap().clone();
-        if let Some(s) = segs.iter().find(|s| !s.done.load(Ordering::Acquire) && !s.active.load(Ordering::Acquire)) {
-            spawn_worker(&mut set, ctx.clone(), d.clone(), part.to_path_buf(), s.clone());
-        } else if d.resumable && ctx.cfg.segmented {
-            if let Some(new_seg) = split_largest(&ctx.progress) {
-                spawn_worker(&mut set, ctx.clone(), d.clone(), part.to_path_buf(), new_seg);
-            }
+        // Sunucu sınırlaması sürerken yeni bağlantı açma.
+        if ctx.progress.throttle_wait().is_zero() {
+            fill(&mut set, true);
         }
     }
     match first_err {
@@ -354,6 +393,25 @@ async fn run_workers(ctx: &Arc<JobCtx>, d: &Download, part: &Path) -> Result<()>
         }
         _ => Ok(()),
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Retry-After başlığı: saniye ya da HTTP tarihi. 1–120 sn arasına sıkıştırılır.
+fn retry_after(h: &header::HeaderMap) -> Duration {
+    let v = h.get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::trim);
+    let secs = v.and_then(|v| {
+        v.parse::<u64>().ok().or_else(|| {
+            chrono::DateTime::parse_from_rfc2822(v).ok().map(|t| (t.timestamp() - chrono::Utc::now().timestamp()).max(0) as u64)
+        })
+    });
+    Duration::from_secs(secs.unwrap_or(5).clamp(1, 120))
+}
+
+fn is_throttle(e: &NexusError) -> bool {
+    matches!(e, NexusError::Http { status: 429 | 503, .. })
 }
 
 /// IDM tarzı dinamik bölme: en çok kalan aktif parçanın ikinci yarısını yeni parçaya verir.
@@ -393,15 +451,30 @@ async fn worker(ctx: &JobCtx, d: &Download, part: &Path, seg: &SegState) -> Resu
         }
         match fetch_segment(ctx, d, &url, part, seg).await {
             Ok(()) => return Ok(()),
+            // Sunucu bağlantı sayısını sınırlıyor: başka bağlantı varsa bu bağlantıyı kapat,
+            // parçayı daha sonra kalan bağlantılar alsın. Deneme hakkı harcanmaz.
+            Err(e) if is_throttle(&e) && ctx.progress.active_workers() > 1 => {
+                let active = ctx.progress.active_workers() as u32;
+                let _ = ctx.progress.conn_cap.fetch_update(Ordering::AcqRel, Ordering::Acquire, |c| {
+                    let cur = if c == 0 { active } else { c.min(active) };
+                    Some(cur.saturating_sub(1).max(1))
+                });
+                let cap = ctx.progress.conn_cap.load(Ordering::Acquire);
+                let _ = ctx.db.add_history(&d.id, "throttled", Some(&format!("Sunucu bağlantıları sınırladı ({}); bağlantı sayısı {cap} olarak düşürüldü", e.code())), 0);
+                return Ok(());
+            }
             Err(e) if e.is_transient() && attempts < ctx.cfg.max_retries => {
                 attempts += 1;
                 seg.retries.fetch_add(1, Ordering::Relaxed);
                 let _ = ctx.db.log_error(Some(&d.id), &e.code(), &format!("Parça {}: {} — {}. deneme", seg.idx, e.user_message(), attempts));
-                // Üstel geri çekilme, ayarlanan bekleme süresi tavan.
-                let delay = (ctx.cfg.retry_delay.as_millis() as u64).min(500 * 2u64.pow(attempts.min(6)));
+                // Üstel geri çekilme, ayarlanan bekleme süresi tavan. Sunucu Retry-After verdiyse ona uy.
+                let mut delay = Duration::from_millis((ctx.cfg.retry_delay.as_millis() as u64).min(500 * 2u64.pow(attempts.min(6))).max(200));
+                if is_throttle(&e) {
+                    delay = delay.max(ctx.progress.throttle_wait());
+                }
                 tokio::select! {
                     _ = ctx.cancel.cancelled() => return Ok(()),
-                    _ = tokio::time::sleep(Duration::from_millis(delay.max(200))) => {}
+                    _ = tokio::time::sleep(delay) => {}
                 }
                 // Tek bağlantılı ve Range desteksiz indirme kaldığı yerden devam edemez.
                 if !d.resumable {
@@ -445,6 +518,10 @@ async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, seg: 
         return Err(NexusError::RemoteChanged);
     }
     if !(status == StatusCode::PARTIAL_CONTENT || (status == StatusCode::OK && !ranged)) {
+        if matches!(status.as_u16(), 429 | 503) {
+            let until = now_ms() + retry_after(resp.headers()).as_millis() as u64;
+            ctx.progress.throttle_until.fetch_max(until, Ordering::AcqRel);
+        }
         return Err(status_err(status));
     }
 

@@ -124,7 +124,18 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let state = state::AppState::init(data_dir)?;
             let tray_enabled = state.engine.settings().general.run_in_tray;
+            let want_autostart = state.engine.settings().general.launch_on_startup;
             app.manage(state);
+            // Ayar ile Windows kaydını eşitle: yeniden kurulum veya elle silme sonrası
+            // "Windows açılışında başlat" açık görünüp çalışmama durumunu önler.
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let al = app.autolaunch();
+                if al.is_enabled().unwrap_or(false) != want_autostart {
+                    let r = if want_autostart { al.enable() } else { al.disable() };
+                    if let Err(e) = r { tracing::warn!("başlangıç kaydı eşitlenemedi: {e}"); }
+                }
+            }
             if tray_enabled {
                 build_tray(app)?;
             }

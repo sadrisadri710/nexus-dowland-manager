@@ -7,7 +7,7 @@ Bu kılavuz Nexus Download Manager'ı Windows 10/11'e kurmayı ve Chrome/Edge uz
 1. [Sürümler sayfasından](https://github.com/sadrisadri710/nexus-dowland-manager/releases) en yeni sürümü açın.
 2. `Nexus.Download.Manager_<sürüm>_x64-setup.exe` dosyasını indirip çalıştırın. Kurmak için yönetici izni gerekmez; uygulama yalnızca sizin kullanıcınız için kurulur.
    - Kurulum dosyası henüz dijital olarak imzalı değil. Windows SmartScreen "Windows bilgisayarınızı korudu" uyarısı gösterirse **Ek bilgi → Yine de çalıştır** seçin.
-   - Kurumsal dağıtım için aynı sayfada MSI paketleri de var (`_tr-TR.msi` Türkçe arayüzlü).
+   - Aynı sayfada MSI paketleri de var (`_tr-TR.msi` Türkçe arayüzlü). MSI, uygulamayı tüm kullanıcılar için Program Files'a kurar ve **yönetici izni** ister. Bu yüzden sessiz kurulum (`msiexec /i … /qn`) yalnızca yönetici komut isteminden çalışır. MSI ile kurulduğunda tarayıcı köprüsü, uygulama ilk açıldığında her kullanıcı için kaydedilir. Ev kullanımı için `setup.exe` önerilir.
 3. Kurulum şunları kendiliğinden yapar:
    - Uygulamayı `%LOCALAPPDATA%\Nexus Download Manager` klasörüne kurar. Masaüstüne ve Başlat menüsüne kısayol ekler.
    - Tarayıcı köprüsünü (`nexus-host.exe`) Chrome, Edge, Brave ve Chromium için kaydeder. Kayıtlar `HKCU\Software\…\NativeMessagingHosts\com.nexusdm.host` altına yazılır.
