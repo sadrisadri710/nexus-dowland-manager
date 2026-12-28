@@ -290,3 +290,23 @@ async fn peek_starts_fetch_and_returns_when_ready() {
     assert!(info.title.starts_with("Deneme Videosu"));
     assert!(!info.qualities.is_empty());
 }
+
+/// Kullanıcı hazırlık bitmeden kalite seçerse indirme hazırlığı bekler; sayfa yalnız bir kez çözümlenir.
+#[tokio::test]
+async fn download_waits_for_inflight_prefetch() {
+    let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    if !have("ffmpeg") { eprintln!("ffmpeg yok, test atlandı"); return; }
+    let e = setup(&yt).await;
+    std::fs::copy(e.root.join("src/sayfa.html"), e.root.join("src/suren.html")).unwrap();
+    let page = format!("{}/suren.html", e.base);
+    let hits = || PAGE_HITS.lock().unwrap().iter().filter(|p| p.as_str() == "suren.html").count();
+    e.eng.prefetch_site(page.clone(), None);
+    let t = std::time::Instant::now();
+    while hits() == 0 && t.elapsed() < Duration::from_secs(30) { tokio::time::sleep(Duration::from_millis(5)).await; }
+    // Hazırlık sürerken ekle.
+    let d = e.eng.add(req(page.clone(), "site:best", Some("Hızlı seçim"))).await.unwrap();
+    wait(&e.eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 90).await;
+    let d = e.eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(hits(), 1, "sayfa yalnız bir kez çözümlenmeli");
+}

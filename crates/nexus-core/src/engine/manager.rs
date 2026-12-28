@@ -345,12 +345,18 @@ impl Engine {
         self.tools.find_ytdlp().is_some()
     }
 
-    /// Önbellekteki ham bilgi (indirme sayfayı yeniden çözümlemesin diye).
-    fn cached_site_json(&self, url: &str) -> Option<Arc<String>> {
+    /// Bu adres için önbellekteki (bitmiş ya da süren) bilgi hücresi. Oturum izni varsa önce
+    /// oturumlu anahtar, yoksa/ bulunamazsa oturumsuz anahtar.
+    fn site_slot_for(&self, url: &str) -> Option<Arc<SiteSlot>> {
         let c = self.site_cache.lock().unwrap();
         let use_cookies = self.settings().video_sites.use_browser_cookies;
-        let keys = if use_cookies { [format!("{url}|1"), format!("{url}|0")] } else { [format!("{url}|0"), String::new()] };
-        keys.iter().filter_map(|k| c.get(k)).filter(|v| v.at.elapsed() < super::site::INFO_TTL).find_map(|v| v.cell.get().and_then(|r| r.as_ref().ok()).map(|(_, raw)| raw.clone()))
+        let mut keys = vec![format!("{url}|0")];
+        if use_cookies {
+            keys.insert(0, format!("{url}|1"));
+        }
+        let live: Vec<Arc<SiteSlot>> = keys.iter().filter_map(|k| c.get(k)).filter(|v| v.at.elapsed() < super::site::INFO_TTL).cloned().collect();
+        // Bitmiş ve başarılı olan önce; yoksa süren.
+        live.iter().find(|v| matches!(v.cell.get(), Some(Ok(_)))).cloned().or_else(|| live.into_iter().find(|v| v.cell.get().is_none()))
     }
 
     pub fn tool_busy(&self) -> Option<String> {
@@ -392,10 +398,28 @@ impl Engine {
         }
         let url = probe::validate_url(&req.url).map(|u| u.to_string()).unwrap_or_default();
         let d = self.add_resolved(req).await?;
-        if let Some(raw) = self.cached_site_json(&url) {
+        if let Some(slot) = self.site_slot_for(&url) {
             let work = self.temp_dir().join(format!("{}.site", d.id));
             if tokio::fs::create_dir_all(&work).await.is_ok() {
-                let _ = super::site::write_private(&work.join(super::site::INFO_JSON), &raw).await;
+                match slot.cell.get() {
+                    Some(Ok((_, raw))) => {
+                        let _ = super::site::write_private(&work.join(super::site::INFO_JSON), raw).await;
+                    }
+                    Some(Err(_)) => {}
+                    None => {
+                        // Bilgi hâlâ hazırlanıyor (kullanıcı oynatıcıdan gelen listeden hızlı seçti):
+                        // indirme ikinci kez çözümlemesin, bu hazırlığı beklesin.
+                        let marker = work.join(super::site::INFO_WAIT);
+                        let _ = tokio::fs::write(&marker, b"").await;
+                        tokio::spawn(async move {
+                            let r = slot.cell.get_or_init(|| async { Err("hazırlık başarısız".to_string()) }).await;
+                            if let Ok((_, raw)) = r {
+                                let _ = super::site::write_private(&work.join(super::site::INFO_JSON), raw).await;
+                            }
+                            let _ = tokio::fs::remove_file(&marker).await;
+                        });
+                    }
+                }
             }
         }
         Ok(d)

@@ -373,6 +373,8 @@ async fn info_once(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option
 
 /// Önceden alınmış bilgi dosyası; bu süreden eskiyse (akış adresleri bayatlar) kullanılmaz.
 pub const INFO_JSON: &str = "bilgi.json";
+/// Bu dosya varken bilgi hazırlanıyordur; indirme en fazla bir süre bekler.
+pub const INFO_WAIT: &str = "bilgi.bekleniyor";
 pub const INFO_TTL: std::time::Duration = std::time::Duration::from_secs(20 * 60);
 
 fn fresh_info_json(work: &Path) -> Option<PathBuf> {
@@ -454,6 +456,16 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
             used_cookies = true;
         }
     }
+    // Bilgi arka planda hazırlanıyorsa bitmesini bekle (iki yt-dlp yan yana çalışmasın).
+    let marker = work.join(INFO_WAIT);
+    let waited = std::time::Instant::now();
+    while marker.exists() && waited.elapsed() < std::time::Duration::from_secs(90) {
+        if ctx.cancel.is_cancelled() {
+            return Ok(Outcome::Stopped(if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause }));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let _ = tokio::fs::remove_file(&marker).await;
     // Pencerede alınan bilgi tazeyse sayfa yeniden çözümlenmez: indirme hemen başlar.
     let mut res = match fresh_info_json(&work) {
         Some(j) => {
