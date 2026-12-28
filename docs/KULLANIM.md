@@ -39,7 +39,8 @@ Uzantı, sayfadaki MP4/WebM/OGG videolarını ve şifresiz HLS (`.m3u8`) akışl
 ## YouTube ve video siteleri
 Nexus; YouTube (normal videolar, Shorts) başta olmak üzere Vimeo, Dailymotion, X/Twitter, Instagram, TikTok, Facebook, Twitch kayıtları, SoundCloud ve [yt-dlp](https://github.com/yt-dlp/yt-dlp)'nin desteklediği 1.000'den fazla siteden video indirir.
 
-- **Tarayıcıdan:** Video sayfasında sol altta çıkan **Bu videoyu indir** düğmesine basın ya da sayfaya sağ tıklayıp *Bu sayfadaki videoyu Nexus ile indir*'i seçin. Nexus kalite listesini (ör. 2160p, 1080p, 720p, yalnızca ses) gösterir.
+- **Tarayıcıdan:** Video sayfasında sol altta çıkan **Bu videoyu indir** düğmesine basın. Kaliteler (ör. 2160p, 1080p, 720p, yalnızca ses) sayfanın içinde listelenir; birine tıklayınca indirme pencere açılmadan başlar. YouTube'da liste oynatıcıdan anında gelir. Kayıt yeri veya kuyruk seçmek için menünün altındaki **Diğer seçenekler**'i kullanın ya da sayfaya sağ tıklayıp *Bu sayfadaki videoyu Nexus ile indir*'i seçin.
+- **Hız:** Fare düğmenin üzerine gelince Nexus video bilgisini arka planda hazırlar; indirme bu bilgiyi yeniden kullandığı için sayfa ikinci kez çözümlenmez ve indirme hemen başlar.
 - **Uygulamadan:** **Yeni indirme**'ye video sayfasının adresini yapıştırın. Bilinen sitelerde kalite listesi kendiliğinden gelir; diğer sayfalarda *Sayfadaki videoyu bul* düğmesine basın.
 - Görüntü ve ses ayrı geldiğinde ffmpeg ile tek dosyada (MP4, uyumsuzsa MKV) birleştirilir. Duraklatma ve kaldığı yerden devam desteklenir.
 
