@@ -69,6 +69,15 @@ pub struct Engine {
     events: broadcast::Sender<EngineEvent>,
     wake: Notify,
     tools: Arc<super::tools::Tools>,
+    /// Video sitesi bilgileri (sayfa açılınca önceden alınır). Anahtar: adres + oturum kullanıldı mı.
+    site_cache: Mutex<HashMap<String, Arc<SiteSlot>>>,
+}
+
+type SiteResult = std::result::Result<(super::site::SiteInfo, Arc<String>), String>;
+
+struct SiteSlot {
+    at: std::time::Instant,
+    cell: tokio::sync::OnceCell<SiteResult>,
 }
 
 fn build_client(s: &Settings) -> Result<reqwest::Client> {
@@ -150,6 +159,7 @@ impl Engine {
             events: tx,
             wake: Notify::new(),
             tools: Arc::new(super::tools::Tools::new(data_dir_tools)),
+            site_cache: Mutex::new(HashMap::new()),
         });
         e.apply_speed_profile();
         // Uygulama çökmüşse geride kalmış olabilecek oturum (çerez) dosyalarını sil.
@@ -243,15 +253,69 @@ impl Engine {
 
     /// `cookies`: uzantıdan gelen tarayıcı oturumu; yalnızca kullanıcı izin verdiyse kullanılır.
     pub async fn site_info(&self, url: &str, cookies: Option<&str>) -> Result<super::site::SiteInfo> {
+        self.site_info_raw(url, cookies).await.map(|(i, _)| i)
+    }
+
+    /// Bilgiyi önbellekten verir; aynı adres için süren bir istek varsa onu bekler (iki kez
+    /// yt-dlp çalıştırılmaz). Hatalı sonuçlar önbellekte tutulmaz.
+    async fn site_info_raw(&self, url: &str, cookies: Option<&str>) -> Result<(super::site::SiteInfo, Arc<String>)> {
         let url = probe::validate_url(url)?;
         let s = self.settings();
         if !s.video_sites.enabled {
             return Err(NexusError::Other("Video siteleri desteği Ayarlar'da kapalı.".into()));
         }
-        let client = self.client.read().unwrap().clone();
-        let t = self.tools.ensure(&client, &s.video_sites).await?;
-        let cookies = cookies.filter(|_| s.video_sites.use_browser_cookies);
-        super::site::info(&t, url.as_str(), proxy_url(&s).as_deref(), cookies, &self.temp_dir()).await
+        let cookies = cookies.filter(|_| s.video_sites.use_browser_cookies).map(str::to_string);
+        let key = format!("{}|{}", url.as_str(), cookies.is_some() as u8);
+        let slot = {
+            let mut c = self.site_cache.lock().unwrap();
+            c.retain(|_, v| v.at.elapsed() < super::site::INFO_TTL);
+            c.entry(key.clone()).or_insert_with(|| Arc::new(SiteSlot { at: std::time::Instant::now(), cell: tokio::sync::OnceCell::new() })).clone()
+        };
+        let r = slot
+            .cell
+            .get_or_init(|| async {
+                let client = self.client.read().unwrap().clone();
+                let t = self.tools.ensure(&client, &s.video_sites).await.map_err(|e| e.user_message())?;
+                super::site::info_raw(&t, url.as_str(), proxy_url(&s).as_deref(), cookies.as_deref(), &self.temp_dir())
+                    .await
+                    .map(|(i, raw)| (i, Arc::new(raw)))
+                    .map_err(|e| e.user_message())
+            })
+            .await
+            .clone();
+        if r.is_err() {
+            let mut c = self.site_cache.lock().unwrap();
+            if c.get(&key).is_some_and(|v| Arc::ptr_eq(v, &slot)) {
+                c.remove(&key);
+            }
+        }
+        r.map_err(NexusError::Other)
+    }
+
+    /// Tarayıcıda video sayfası açılınca bilgiyi arka planda hazırlar; kullanıcı düğmeye
+    /// bastığında ad ve kaliteler beklemeden gelir.
+    pub fn prefetch_site(self: &Arc<Self>, url: String, cookies: Option<String>) {
+        let s = self.settings();
+        if !s.video_sites.enabled || !self.tools_ready_hint() {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            let _ = me.site_info_raw(&url, cookies.as_deref()).await;
+        });
+    }
+
+    /// Araçlar kurulu değilse önceden alma, kullanıcı istemeden 100 MB indirmesin.
+    fn tools_ready_hint(&self) -> bool {
+        self.tools.find_ytdlp().is_some()
+    }
+
+    /// Önbellekteki ham bilgi (indirme sayfayı yeniden çözümlemesin diye).
+    fn cached_site_json(&self, url: &str) -> Option<Arc<String>> {
+        let c = self.site_cache.lock().unwrap();
+        let use_cookies = self.settings().video_sites.use_browser_cookies;
+        let keys = if use_cookies { [format!("{url}|1"), format!("{url}|0")] } else { [format!("{url}|0"), String::new()] };
+        keys.iter().filter_map(|k| c.get(k)).filter(|v| v.at.elapsed() < super::site::INFO_TTL).find_map(|v| v.cell.get().and_then(|r| r.as_ref().ok()).map(|(_, raw)| raw.clone()))
     }
 
     pub async fn tool_status(&self) -> super::tools::ToolStatus {
@@ -287,7 +351,15 @@ impl Engine {
         if !self.settings().video_sites.use_browser_cookies {
             req.cookies = None; // kullanıcı izin vermedikçe tarayıcı oturumu video sitelerine verilmez
         }
-        self.add_resolved(req).await
+        let url = probe::validate_url(&req.url).map(|u| u.to_string()).unwrap_or_default();
+        let d = self.add_resolved(req).await?;
+        if let Some(raw) = self.cached_site_json(&url) {
+            let work = self.temp_dir().join(format!("{}.site", d.id));
+            if tokio::fs::create_dir_all(&work).await.is_ok() {
+                let _ = super::site::write_private(&work.join(super::site::INFO_JSON), &raw).await;
+            }
+        }
+        Ok(d)
     }
 
     pub async fn add(&self, req: NewDownload) -> Result<Download> {

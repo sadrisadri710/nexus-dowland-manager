@@ -86,6 +86,14 @@ async fn handle(app: AppHandle, msg: Value) -> Value {
                 }
             }
         }
+        "prefetch" => {
+            // Video sayfası açıldı: ad ve kalite bilgisini arka planda hazırla.
+            let Some(url) = s(&msg, "url") else { return json!({ "type": "error", "message": "Adres eksik." }) };
+            if nexus_core::engine::probe::validate_url(&url).is_ok() {
+                engine.prefetch_site(url, s(&msg, "cookies"));
+            }
+            json!({ "type": "ok" })
+        }
         _ => json!({ "type": "error", "message": "Bilinmeyen istek" }),
     }
 }

@@ -158,11 +158,27 @@ function onVideoSitePage(): boolean {
   return isVideoSite(u) && !!document.querySelector("video");
 }
 
+/** Sayfadaki video başlığı (site adı eki olmadan); uygulama dosya adını beklemeden gösterir. */
+function videoTitle(): string {
+  const og = document.querySelector<HTMLMetaElement>('meta[property="og:title"], meta[name="title"]')?.content;
+  const yt = document.querySelector<HTMLElement>("ytd-watch-metadata h1, h1.ytd-watch-metadata")?.innerText;
+  const t = (yt || og || document.title || "").trim();
+  return t.replace(/\s*[-|–]\s*(YouTube|Vimeo|Dailymotion|Twitch)\s*$/i, "").replace(/^\(\d+\)\s*/, "").trim();
+}
+
+let lastSiteHref = "";
 async function updateSiteButton() {
+  // YouTube'da başka videoya geçilince düğme kalır ama yeni video için bilgi yeniden hazırlanmalı.
+  if (location.href !== lastSiteHref && onVideoSitePage()) {
+    lastSiteHref = location.href;
+    if (root?.querySelector(".btn.site")) chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {});
+  }
   const want = onVideoSitePage() && (await buttonsAllowed());
   const cur = host ? root.querySelector<HTMLDivElement>(".btn.site") : null;
   if (!want) { cur?.remove(); return; }
   if (cur) return;
+  // Uygulama ad ve kalite bilgisini şimdiden hazırlasın: düğmeye basınca beklenmesin.
+  chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {});
   ensureHost();
   const btn = document.createElement("div");
   btn.className = "btn site";
@@ -171,7 +187,7 @@ async function updateSiteButton() {
   btn.addEventListener("click", async () => {
     const lbl = btn.querySelector(".lbl")!;
     lbl.textContent = "Gönderiliyor…";
-    const r = await chrome.runtime.sendMessage({ type: "download-page", url: location.href, title: document.title }).catch((e) => ({ ok: false, error: String(e) }));
+    const r = await chrome.runtime.sendMessage({ type: "download-page", url: location.href, title: videoTitle() }).catch((e) => ({ ok: false, error: String(e) }));
     lbl.textContent = r?.ok ? "Nexus'ta açıldı ✓" : `Hata: ${r?.error ?? "bilinmiyor"}`;
     setTimeout(() => { lbl.textContent = "Bu videoyu indir"; }, 3000);
   });

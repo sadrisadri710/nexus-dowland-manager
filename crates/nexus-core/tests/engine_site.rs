@@ -26,6 +26,7 @@ fn have(cmd: &str) -> bool {
 }
 
 static COOKIES_SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static PAGE_HITS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Range destekli, istenirse yavaş (yol "slow/" ile başlıyorsa) statik sunucu.
 async fn server(root: PathBuf) -> String {
@@ -45,6 +46,9 @@ async fn server(root: PathBuf) -> String {
                     COOKIES_SEEN.lock().unwrap().push(format!("{path} {c}"));
                 }
                 let bare = path.split('?').next().unwrap_or("").to_string();
+                if bare.ends_with(".html") && !req.starts_with("HEAD") {
+                    PAGE_HITS.lock().unwrap().push(bare.clone());
+                }
                 let (slow, file) = match bare.strip_prefix("slow/") { Some(p) => (true, p.to_string()), None => (false, bare.clone()) };
                 let Ok(body) = std::fs::read(root.join(&file)) else {
                     let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
@@ -238,4 +242,32 @@ async fn browser_session_is_used_only_when_allowed() {
     assert!(COOKIES_SEEN.lock().unwrap().iter().any(|c| c.contains("k=2") && c.contains("SID=gizli")), "{:?}", COOKIES_SEEN.lock().unwrap());
     let work = e.root.join("data/temp").join(format!("{}.site", d.id));
     assert!(!work.exists(), "geçici çerez dosyası silinmeli");
+}
+
+/// Önceden alınan bilgi önbellekten gelir ve indirme sayfayı yeniden çözümlemez (IDM hızı).
+#[tokio::test]
+async fn prefetched_info_is_reused_by_dialog_and_download() {
+    let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    if !have("ffmpeg") { eprintln!("ffmpeg yok, test atlandı"); return; }
+    let e = setup(&yt).await;
+    std::fs::copy(e.root.join("src/sayfa.html"), e.root.join("src/onbellek.html")).unwrap();
+    let page = format!("{}/onbellek.html", e.base);
+    let hits = || PAGE_HITS.lock().unwrap().iter().filter(|p| p.as_str() == "onbellek.html").count();
+    e.eng.prefetch_site(page.clone(), None);
+    let t = std::time::Instant::now();
+    while hits() == 0 && t.elapsed() < Duration::from_secs(30) { tokio::time::sleep(Duration::from_millis(50)).await; }
+    // Pencere açılınca: süren isteği bekler, ikinci kez yt-dlp çalıştırmaz.
+    let info = e.eng.site_info(&page, None).await.unwrap();
+    let t = std::time::Instant::now();
+    let again = e.eng.site_info(&page, None).await.unwrap();
+    assert!(t.elapsed() < Duration::from_millis(50), "önbellekten gelmeli: {:?}", t.elapsed());
+    assert_eq!(again.title, info.title);
+    assert_eq!(hits(), 1, "sayfa bir kez çözümlenmeli");
+
+    let d = e.eng.add(req(page.clone(), "site:best", Some(&info.file_stem))).await.unwrap();
+    wait(&e.eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 90).await;
+    let d = e.eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(hits(), 1, "indirme sayfayı yeniden çözümlememeli");
+    assert_eq!(sha(&Path::new(&d.save_dir).join(&d.file_name)), sha(&e.root.join("src/klip.mp4")));
 }

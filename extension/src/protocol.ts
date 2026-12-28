@@ -26,7 +26,8 @@ export type HostRequest =
   | { type: "ping" }
   | AddRequest
   | { type: "status" }
-  | { type: "open_app" };
+  | { type: "open_app" }
+  | { type: "prefetch"; url: string; cookies: string | null };
 
 export interface StatusResponse {
   type: "status";

@@ -195,10 +195,25 @@ async function recordMedia(tabId: number, item: MediaItem) {
   chrome.tabs.sendMessage(tabId, { type: "media-updated", count: list.length }).catch(() => {});
 }
 
+/** Video sayfası açılınca uygulamadan bilgiyi önceden hazırlamasını ister (aynı sayfa için 10 dk'da bir). */
+const prefetched = new Map<string, number>();
+async function prefetchPage(pageUrl: string) {
+  const url = canonicalVideoPage(pageUrl);
+  const now = Date.now();
+  for (const [k, t] of prefetched) if (now - t > 10 * 60_000) prefetched.delete(k);
+  if (prefetched.has(url) || native.state === "not_found") return;
+  prefetched.set(url, now);
+  try {
+    await native.request({ type: "prefetch", url, cookies: await cookieHeader(url) }, 5000);
+  } catch {
+    prefetched.delete(url); // uygulama kapalıysa sonra yeniden denensin
+  }
+}
+
 /** Sayfadaki videoyu (YouTube vb.) uygulamaya gönderir; uygulama kalite sorar. */
 async function sendPage(pageUrl: string, title?: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: null, referrer: null, source: "video", interactive: true, mediaKind: "site" });
+    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: title?.trim() || null, referrer: null, source: "video", interactive: true, mediaKind: "site" });
     if (r.type === "error") throw new Error(r.message);
     return { ok: true };
   } catch (e) {
@@ -239,7 +254,8 @@ export type BgMessage =
   | { type: "confirm-choice"; id: number; choice: "nexus" | "chrome" }
   | { type: "reconnect" }
   | { type: "bypass-next"; url: string }
-  | { type: "download-page"; url: string; title?: string };
+  | { type: "download-page"; url: string; title?: string }
+  | { type: "prefetch-page"; url: string };
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
   (async () => {
@@ -295,6 +311,11 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
         const page = validUrl(msg.url)?.href;
         if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
         return sendPage(page, msg.title);
+      }
+      case "prefetch-page": {
+        const page = validUrl(msg.url)?.href;
+        if (page && (await loadSettings()).captureEnabled !== false) void prefetchPage(page);
+        return { ok: true };
       }
       case "confirm-choice":
         confirmations.get(msg.id)?.(msg.choice);

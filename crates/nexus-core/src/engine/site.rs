@@ -239,7 +239,7 @@ pub fn netscape_cookies(cookie_header: &str, page_url: &str) -> Option<String> {
 }
 
 /// Çerez dosyasını yalnızca kullanıcının okuyabileceği şekilde yazar.
-async fn write_private(path: &Path, text: &str) -> Result<()> {
+pub(crate) async fn write_private(path: &Path, text: &str) -> Result<()> {
     let mut o = tokio::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -313,6 +313,12 @@ pub fn sweep_cookie_files(temp_dir: &Path) {
 
 /// Sayfadaki videonun bilgilerini ve kalite seçeneklerini alır.
 pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path) -> Result<SiteInfo> {
+    info_raw(t, url, proxy, cookies, temp_dir).await.map(|(i, _)| i)
+}
+
+/// Bilgiyle birlikte yt-dlp'nin ham JSON çıktısını da döndürür; indirme bunu `--load-info-json`
+/// ile yeniden kullanıp sayfayı ikinci kez çözümlemekten kurtulur.
+pub async fn info_raw(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path) -> Result<(SiteInfo, String)> {
     let mut args = common_args(t, proxy);
     let jar = match cookies.and_then(|c| netscape_cookies(c, url)) {
         Some(text) => {
@@ -334,7 +340,19 @@ pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<
     if !out.status.success() {
         return Err(NexusError::Other(explain_error(&String::from_utf8_lossy(&out.stderr))));
     }
-    parse_info(&String::from_utf8_lossy(&out.stdout), url)
+    let raw = String::from_utf8_lossy(&out.stdout).into_owned();
+    let info = parse_info(&raw, url)?;
+    Ok((info, raw))
+}
+
+/// Önceden alınmış bilgi dosyası; bu süreden eskiyse (akış adresleri bayatlar) kullanılmaz.
+pub const INFO_JSON: &str = "bilgi.json";
+pub const INFO_TTL: std::time::Duration = std::time::Duration::from_secs(20 * 60);
+
+fn fresh_info_json(work: &Path) -> Option<PathBuf> {
+    let p = work.join(INFO_JSON);
+    let age = std::fs::metadata(&p).ok()?.modified().ok()?.elapsed().ok()?;
+    (age < INFO_TTL).then_some(p)
 }
 
 /// İlerleme satırı: `NXP|durum|indirilen|toplam|tahmini_toplam|biçim`
@@ -410,10 +428,26 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
             used_cookies = true;
         }
     }
-    args.push("--".into());
-    args.push(d.url.clone());
-
-    let res = run_process(&ctx, &id, &mut d, &tools, &args, &work).await;
+    // Pencerede alınan bilgi tazeyse sayfa yeniden çözümlenmez: indirme hemen başlar.
+    let mut res = match fresh_info_json(&work) {
+        Some(j) => {
+            let mut a = args.clone();
+            a.push("--load-info-json".into());
+            a.push(j.display().to_string());
+            let r = run_process(&ctx, &id, &mut d, &tools, &a, &work).await;
+            if r.is_err() {
+                let _ = tokio::fs::remove_file(&j).await; // bayat olabilir; adresten yeniden dene
+            }
+            Some(r)
+        }
+        None => None,
+    };
+    if !matches!(res, Some(Ok(_))) {
+        args.push("--".into());
+        args.push(d.url.clone());
+        res = Some(run_process(&ctx, &id, &mut d, &tools, &args, &work).await);
+    }
+    let res = res.unwrap();
     if used_cookies {
         let _ = tokio::fs::remove_file(&cookie_file).await;
     }

@@ -74,6 +74,8 @@ pub struct Tools {
     dir: PathBuf,
     busy: Mutex<Option<String>>,
     lock: tokio::sync::Mutex<()>,
+    /// Node sürüm denetimi her istekte bir süreç başlatmasın diye kısa süreli önbellek.
+    node_ok: Mutex<Option<(std::time::Instant, PathBuf, bool)>>,
 }
 
 fn exe(name: &str) -> String {
@@ -110,7 +112,7 @@ async fn output_line(program: &Path, args: &[&str]) -> Option<String> {
 
 impl Tools {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir, busy: Mutex::new(None), lock: tokio::sync::Mutex::new(()) }
+        Self { dir, busy: Mutex::new(None), lock: tokio::sync::Mutex::new(()), node_ok: Mutex::new(None) }
     }
 
     pub fn dir(&self) -> &Path {
@@ -121,8 +123,28 @@ impl Tools {
         *self.busy.lock().unwrap() = m.map(str::to_string);
     }
 
-    fn own_ytdlp(&self) -> PathBuf {
+    /// Tek dosyalık yt-dlp (Linux; Windows'ta eski kurulumlar).
+    fn own_ytdlp_onefile(&self) -> PathBuf {
         self.dir.join(exe("yt-dlp"))
+    }
+
+    /// Windows'ta klasör sürümü (yt-dlp_win.zip): tek dosyalık sürüm her açılışta kendini
+    /// geçici klasöre açtığı için 1-3 sn kaybettirir; klasör sürümü anında başlar.
+    /// Çalışan exe'nin klasörü değiştirilemediği için her sürüm ayrı klasöre kurulur,
+    /// geçerli olanın adı `yt-dlp.current` dosyasında tutulur.
+    fn own_ytdlp_dir(&self) -> Option<PathBuf> {
+        let name = std::fs::read_to_string(self.dir.join("yt-dlp.current")).ok()?;
+        let name = name.trim();
+        if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+            return None;
+        }
+        let p = self.dir.join(name).join(exe("yt-dlp"));
+        p.is_file().then_some(p)
+    }
+
+    /// Nexus'un kendi kurduğu yt-dlp (varsa).
+    fn own_ytdlp(&self) -> PathBuf {
+        self.own_ytdlp_dir().unwrap_or_else(|| self.own_ytdlp_onefile())
     }
 
     pub fn find_ytdlp(&self) -> Option<PathBuf> {
@@ -157,9 +179,17 @@ impl Tools {
         }
         // yt-dlp Node 22 ve üstünü destekler.
         let node = which("node")?;
-        let v = output_line(&node, &["--version"]).await?;
-        let major: u32 = v.trim_start_matches('v').split('.').next()?.parse().ok()?;
-        (major >= 22).then_some(JsRuntime::Node(node))
+        if let Some((at, p, ok)) = self.node_ok.lock().unwrap().clone() {
+            if p == node && at.elapsed() < Duration::from_secs(600) {
+                return ok.then_some(JsRuntime::Node(node));
+            }
+        }
+        let ok = match output_line(&node, &["--version"]).await {
+            Some(v) => v.trim_start_matches('v').split('.').next().and_then(|m| m.parse::<u32>().ok()).is_some_and(|m| m >= 22),
+            None => false,
+        };
+        *self.node_ok.lock().unwrap() = Some((std::time::Instant::now(), node.clone(), ok));
+        ok.then_some(JsRuntime::Node(node))
     }
 
     pub async fn status(&self, s: &VideoSiteSettings) -> ToolStatus {
@@ -193,6 +223,12 @@ impl Tools {
         if ytdlp.is_none() && s.auto_install {
             self.install_ytdlp(client).await?;
             ytdlp = self.find_ytdlp();
+        } else if cfg!(windows) && s.auto_install && self.own_ytdlp_dir().is_none() && self.own_ytdlp_onefile().is_file() {
+            // Eski tek dosyalık kurulumu hızlı açılan klasör sürümüne taşı.
+            match self.install_ytdlp(client).await {
+                Ok(()) => ytdlp = self.find_ytdlp(),
+                Err(e) => tracing::warn!("yt-dlp klasör sürümüne geçilemedi: {e}"),
+            }
         } else if s.auto_update && ytdlp.as_deref() == Some(self.own_ytdlp().as_path()) && self.ytdlp_is_stale() {
             // Güncelleme başarısız olursa eldeki sürümle devam et.
             if let Err(e) = self.install_ytdlp(client).await {
@@ -216,7 +252,8 @@ impl Tools {
     }
 
     fn ytdlp_is_stale(&self) -> bool {
-        std::fs::metadata(self.own_ytdlp())
+        let p = self.own_ytdlp_dir().map(|_| self.dir.join("yt-dlp.current")).unwrap_or_else(|| self.own_ytdlp_onefile());
+        std::fs::metadata(p)
             .and_then(|m| m.modified())
             .map(|t| SystemTime::now().duration_since(t).unwrap_or_default() > UPDATE_EVERY)
             .unwrap_or(false)
@@ -244,7 +281,7 @@ impl Tools {
 
     async fn install_ytdlp(&self, client: &reqwest::Client) -> Result<()> {
         let asset = if cfg!(windows) {
-            "yt-dlp.exe"
+            "yt-dlp_win.zip"
         } else if cfg!(target_os = "linux") {
             "yt-dlp_linux"
         } else {
@@ -256,6 +293,36 @@ impl Tools {
         let want = sum_for(&sums, asset).ok_or_else(|| NexusError::Other(format!("yt-dlp özet dosyasında {asset} yok.")))?;
         let tmp = self.dir.join(format!("{asset}.indiriliyor"));
         download_verified(client, &format!("{YTDLP_BASE}/{asset}"), &tmp, &want).await?;
+        if asset.ends_with(".zip") {
+            self.set_busy(Some("yt-dlp açılıyor…"));
+            let name = format!("yt-dlp-{}", &want[..12]);
+            let dest = self.dir.join(&name);
+            let (zip, d2) = (tmp.clone(), dest.clone());
+            let res = tokio::task::spawn_blocking(move || {
+                let _ = std::fs::remove_dir_all(&d2);
+                extract_tree(&zip, &d2)
+            })
+            .await
+            .map_err(|e| NexusError::Other(e.to_string()))?;
+            let _ = std::fs::remove_file(&tmp);
+            res?;
+            if !dest.join(exe("yt-dlp")).is_file() {
+                return Err(NexusError::Other("yt-dlp paketinde yt-dlp.exe yok.".into()));
+            }
+            std::fs::write(self.dir.join("yt-dlp.current"), &name)?;
+            // Eski sürümleri temizle (çalışıyorsa silinemez, bir dahaki kurulumda denenir).
+            if let Ok(rd) = std::fs::read_dir(&self.dir) {
+                for e in rd.flatten() {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.starts_with("yt-dlp-") && n != name && e.path().is_dir() {
+                        let _ = std::fs::remove_dir_all(e.path());
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(self.own_ytdlp_onefile());
+            tracing::info!("yt-dlp kuruldu: {}", dest.display());
+            return Ok(());
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -370,6 +437,28 @@ fn replace(tmp: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Zip'i klasör yapısıyla `dest` altına çıkarır; dışarı taşan yollar (../, mutlak) atlanır.
+fn extract_tree(zip_path: &Path, dest: &Path) -> Result<()> {
+    let f = std::fs::File::open(zip_path)?;
+    let mut z = zip::ZipArchive::new(f).map_err(|e| NexusError::Other(format!("Zip açılamadı: {e}")))?;
+    std::fs::create_dir_all(dest)?;
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).map_err(|e| NexusError::Other(format!("Zip okunamadı: {e}")))?;
+        let Some(rel) = e.enclosed_name() else { continue };
+        let out = dest.join(rel);
+        if e.is_dir() {
+            std::fs::create_dir_all(&out)?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut w = std::fs::File::create(&out)?;
+        std::io::copy(&mut e, &mut w)?;
+    }
+    Ok(())
+}
+
 /// Zip'ten `pick` ile seçilen girdileri `dest` klasörüne düz olarak çıkarır.
 fn extract(zip_path: &Path, dest: &Path, pick: impl Fn(&str) -> Option<String>) -> Result<()> {
     let f = std::fs::File::open(zip_path)?;
@@ -402,6 +491,27 @@ fn extract(zip_path: &Path, dest: &Path, pick: impl Fn(&str) -> Option<String>) 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn extract_tree_keeps_folders_and_blocks_escape() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        let zp = d.path().join("a.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("yt-dlp.exe", o).unwrap();
+        w.write_all(b"exe").unwrap();
+        w.start_file("_internal/lib/x.pyd", o).unwrap();
+        w.write_all(b"lib").unwrap();
+        w.start_file("../kacak.txt", o).unwrap();
+        w.write_all(b"no").unwrap();
+        w.finish().unwrap();
+        let out = d.path().join("out");
+        super::extract_tree(&zp, &out).unwrap();
+        assert_eq!(std::fs::read(out.join("_internal/lib/x.pyd")).unwrap(), b"lib");
+        assert!(out.join("yt-dlp.exe").is_file());
+        assert!(!d.path().join("kacak.txt").exists());
+    }
+
     use super::*;
     #[test]
     fn parses_sums() {
@@ -419,6 +529,8 @@ mod tests {
         let c = reqwest::Client::new();
         t.install_ytdlp(&c).await.unwrap();
         assert!(t.own_ytdlp().is_file());
+        #[cfg(windows)]
+        assert!(t.own_ytdlp_dir().is_some(), "Windows'ta klasör sürümü kurulmalı");
         t.install_ffmpeg(&c).await.unwrap();
         assert!(dir.path().join("ffmpeg/ffmpeg.exe").is_file());
         assert!(dir.path().join("ffmpeg/ffprobe.exe").is_file());

@@ -58,7 +58,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   const [siteBusy, setSiteBusy] = useState(false);
   const [siteError, setSiteError] = useState<string | null>(null);
   const [toolMsg, setToolMsg] = useState<string | null>(null);
-  const [quality, setQuality] = useState("best");
+  const [quality, setQuality] = useState(settings.videoSites?.defaultQuality ?? "best");
   const [forceFile, setForceFile] = useState(false);
 
   useEffect(() => {
@@ -75,7 +75,8 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         if (my === seq.current) {
           setSite(r);
           setQuality(pickQuality(r, settings.videoSites?.defaultQuality ?? "1080"));
-          setFileName(r.fileStem);
+          // Tarayıcıdan gelen başlık zaten gösteriliyorsa kullanıcının düzenlemesini ezme.
+          setFileName((f) => (external?.fileName && f ? f : r.fileStem));
         }
       } catch (e) {
         if (my === seq.current) setSiteError((e as Error).message);
@@ -83,7 +84,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         if (my === seq.current) { setSiteBusy(false); setToolMsg(null); }
         clearInterval(poll);
       }
-    }, 500);
+    }, external ? 0 : 500);
     return () => { clearTimeout(t); clearInterval(poll); };
   }, [url, siteMode]);
 
@@ -126,7 +127,8 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const validUrl = /^(https?|ftps?):\/\/\S+/i.test(url.trim()) && (!siteMode || !!site);
+  // IDM gibi: bilgi gelmeden de başlatılabilir (varsayılan kaliteyle); bilgi gelince kalite seçilebilir.
+  const validUrl = /^(https?|ftps?):\/\/\S+/i.test(url.trim()) && (!siteMode || !!site || (siteBusy && !siteError));
   const isWebPage = !!info?.mimeType?.toLowerCase().startsWith("text/html");
   return (
     <Modal title={siteMode ? "Video sitesinden indirme" : external ? (isHls ? `Tarayıcıdan video (${isDash ? "DASH" : "HLS"})` : "Tarayıcıdan indirme") : "Yeni indirme"} onClose={() => { if (external) api.discardPending(external.token); onClose(); }} width={620} footer={<>
@@ -140,7 +142,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         <input autoFocus className="field font-mono text-[12px]" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
       </Field>
       {siteMode && <>
-        {siteBusy && <div className="my-2 flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> {toolMsg ?? "Video bilgileri alınıyor…"}</div>}
+        {siteBusy && <div className="my-2 flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> {toolMsg ?? "Kaliteler alınıyor… Beklemeden Başlat'a basarsanız varsayılan kaliteyle iner."}</div>}
         {siteError && <div className="my-2 text-[12px] text-bad">{siteError}</div>}
         {site && <div className="my-2 rounded-xl surface-2 p-3 text-[12px]">
           <div className="flex items-start gap-2"><Film size={16} className="mt-0.5 shrink-0" /><div className="min-w-0">
