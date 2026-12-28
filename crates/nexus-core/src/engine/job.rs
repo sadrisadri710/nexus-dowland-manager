@@ -116,6 +116,8 @@ pub struct JobConfig {
     pub temp_dir: PathBuf,
     pub max_retries: u32,
     pub retry_delay: Duration,
+    /// Bağlantı / okuma zaman aşımı (FTP için; HTTP istemcisi kendi ayarını taşır).
+    pub timeout: Duration,
     pub segmented: bool,
     pub verify_sha256: bool,
     pub overwrite_policy: String,
@@ -184,7 +186,11 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
 
     // 1) Bilgi al. Sunucu dosyayı değiştirdiyse baştan başla.
     ctx.db.set_status(&id, DownloadStatus::Probing, None)?;
-    let p = probe(&ctx.client, &d.url, d.referrer.as_deref(), &ctx.headers).await?;
+    let p = if super::ftp::is_ftp(&d.url) {
+        super::ftp::probe(&d.url, ctx.cfg.timeout).await?
+    } else {
+        probe(&ctx.client, &d.url, d.referrer.as_deref(), &ctx.headers).await?
+    };
     let mut segs = ctx.db.get_segments(&id)?;
     let part_ok = tokio::fs::metadata(&part).await.is_ok();
     let changed = (d.etag.is_some() && p.etag.is_some() && d.etag != p.etag)
@@ -487,6 +493,9 @@ async fn worker(ctx: &JobCtx, d: &Download, part: &Path, seg: &SegState) -> Resu
 }
 
 async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, seg: &SegState) -> Result<()> {
+    if super::ftp::is_ftp(url) {
+        return super::ftp::fetch_segment(ctx, d, url, part, seg).await;
+    }
     let pos = seg.pos();
     if let Some(end) = seg.end() {
         if pos > end {

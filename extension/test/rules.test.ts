@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS, extensionOf, hostMatches, mediaKindFrom, parseM3u8, p
 
 test("URL doğrulama", () => {
   assert.ok(validUrl("https://ornek.com/a.zip"));
+  assert.ok(validUrl("ftp://ftp.ornek.com/pub/a.iso"));
+  assert.equal(validUrl("file:///C:/Windows/win.ini"), null);
   assert.equal(validUrl("javascript:alert(1)"), null);
   assert.equal(validUrl("blob:https://x.com/123"), null);
   assert.equal(validUrl("data:text/plain,abc"), null);

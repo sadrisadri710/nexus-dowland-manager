@@ -202,6 +202,11 @@ impl Engine {
     }
 
     pub async fn probe_with(&self, url: &str, referrer: Option<&str>, headers: &reqwest::header::HeaderMap) -> Result<ProbeResult> {
+        if super::ftp::is_ftp(url) {
+            probe::validate_url(url)?;
+            let to = Duration::from_secs(self.settings().connection.timeout_secs as u64);
+            return super::ftp::probe(url, to).await;
+        }
         let client = self.client.read().unwrap().clone();
         probe::probe(&client, url, referrer, headers).await
     }
@@ -595,6 +600,7 @@ impl Engine {
                 temp_dir: self.temp_dir(),
                 max_retries: if s.download.auto_retry { s.connection.max_retries } else { 0 },
                 retry_delay: Duration::from_secs(s.connection.retry_delay_secs as u64),
+                timeout: Duration::from_secs(s.connection.timeout_secs as u64),
                 segmented: s.download.segmented,
                 verify_sha256: s.download.verify_sha256,
                 overwrite_policy: s.download.overwrite_policy.clone(),

@@ -29,7 +29,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   useEffect(() => {
     const u = url.trim();
     setInfo(null); setProbeError(null);
-    if (!/^https?:\/\/\S+/i.test(u) || isHls) return;
+    if (!/^(https?|ftps?):\/\/\S+/i.test(u) || isHls) return;
     const my = ++seq.current;
     setProbing(true);
     const t = setTimeout(async () => {
@@ -62,7 +62,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const validUrl = /^https?:\/\/\S+/i.test(url.trim());
+  const validUrl = /^(https?|ftps?):\/\/\S+/i.test(url.trim());
   return (
     <Modal title={external ? (isHls ? "Tarayıcıdan video (HLS)" : "Tarayıcıdan indirme") : "Yeni indirme"} onClose={() => { if (external) api.discardPending(external.token); onClose(); }} width={620} footer={<>
       <button className="btn btn-ghost" onClick={() => { if (external) api.discardPending(external.token); onClose(); }}>İptal</button>

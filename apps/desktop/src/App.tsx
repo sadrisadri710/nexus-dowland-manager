@@ -127,7 +127,7 @@ export default function App() {
   const pasteUrl = useCallback(async () => {
     let text = "";
     try { text = (await navigator.clipboard.readText()).trim(); } catch { /* izin yoksa boş aç */ }
-    setNewUrl(/^https?:\/\//i.test(text) ? text : "");
+    setNewUrl(/^(https?|ftps?):\/\//i.test(text) ? text : "");
   }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {

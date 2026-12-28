@@ -24,12 +24,11 @@ pub struct ProbeResult {
 pub fn validate_url(raw: &str) -> Result<url::Url> {
     let u = url::Url::parse(raw.trim()).map_err(|_| NexusError::InvalidUrl(raw.into()))?;
     match u.scheme() {
-        "http" | "https" => {}
-        "ftp" => return Err(NexusError::InvalidUrl("FTP desteği sonraki bir sürümde eklenecek".into())),
-        _ => return Err(NexusError::InvalidUrl(raw.into())),
+        "http" | "https" | "ftp" | "ftps" => {}
+        _ => return Err(NexusError::InvalidUrl(super::ftp::redact(raw))),
     }
     if u.host_str().map_or(true, |h| h.is_empty()) {
-        return Err(NexusError::InvalidUrl(raw.into()));
+        return Err(NexusError::InvalidUrl(super::ftp::redact(raw)));
     }
     Ok(u)
 }

@@ -1,5 +1,6 @@
 //! İndirme motoru.
 
+pub mod ftp;
 pub mod hls;
 pub mod job;
 pub mod manager;

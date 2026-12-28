@@ -28,13 +28,13 @@ export const DEFAULT_SETTINGS: ExtSettings = {
   minSizeKb: 0,
 };
 
-/** Yalnızca http/https; javascript:, data:, blob:, file: reddedilir. */
+/** Yalnızca http/https/ftp/ftps; javascript:, data:, blob:, file: reddedilir. */
 export function validUrl(raw: string): URL | null {
   const s = raw.trim();
   if (!s || /\s/.test(s)) return null;
   try {
     const u = new URL(s);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (!["http:", "https:", "ftp:", "ftps:"].includes(u.protocol)) return null;
     if (!u.hostname || !u.hostname.includes(".") && u.hostname !== "localhost") return null;
     return u;
   } catch {
