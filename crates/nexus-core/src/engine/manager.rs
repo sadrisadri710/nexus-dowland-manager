@@ -407,9 +407,7 @@ impl Engine {
     }
 
     pub fn set_download_limit(&self, id: &str, bytes_per_sec: u64) -> Result<()> {
-        let mut d = self.db.get_download(id)?;
-        d.speed_limit = bytes_per_sec;
-        self.db.update_download(&d)?;
+        self.db.set_speed_limit(id, bytes_per_sec)?;
         if let Some(a) = self.active.lock().unwrap().get(id) {
             a.limiter.set_limit(bytes_per_sec);
         }

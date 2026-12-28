@@ -137,6 +137,17 @@ pub struct JobCtx {
     pub on_started: Arc<dyn Fn() + Send + Sync>,
 }
 
+impl JobCtx {
+    /// Hız sınırı beklemesi. Duraklatma/iptal beklemeyi hemen keser (false döner);
+    /// aksi hâlde düşük sınırlarda duraklatma saniyelerce gecikirdi.
+    pub async fn throttle(&self, n: usize) -> bool {
+        tokio::select! {
+            _ = self.cancel.cancelled() => false,
+            _ = async { for l in &self.limiters { l.acquire(n).await; } } => true,
+        }
+    }
+}
+
 pub enum Outcome {
     Completed(Download),
     Stopped(StopReason),
@@ -567,12 +578,14 @@ async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, seg: 
                 data = &data[..allowed];
             }
         }
-        for l in &ctx.limiters {
-            l.acquire(data.len()).await;
-        }
+        // Önce yaz, sonra bekle: duraklatılınca alınmış veri kaybolmaz.
         file.write_all(data).await?;
         write_pos += data.len() as u64;
         seg.downloaded.store(write_pos - seg.start, Ordering::Release);
+        if !ctx.throttle(data.len()).await {
+            file.flush().await?;
+            return Ok(());
+        }
         if seg.end().is_some_and(|e| write_pos > e) {
             break;
         }

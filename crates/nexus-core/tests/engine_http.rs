@@ -458,3 +458,41 @@ async fn adapts_to_server_connection_limit() {
     let hist = eng.db().history_for(&d.id).unwrap();
     assert!(hist.iter().any(|h| h.event == "throttled"), "bağlantı düşürme geçmişe yazılmalı");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_is_prompt_under_low_speed_limit() {
+    // Çok düşük hız sınırında duraklatma bekleme süresini beklememeli; sınır yeniden
+    // başlatmadan sonra da korunmalı ve sürdürme çalışmalı.
+    let body = data(2 * 1024 * 1024);
+    let (base, _c) = server(body.clone()).await;
+    let e = env();
+    let id;
+    {
+        let eng = engine(&e, |_| {});
+        let mut req = new(format!("{base}/lim.bin"));
+        req.start_paused = true;
+        let d = eng.add(req).await.unwrap();
+        id = d.id.clone();
+        eng.set_download_limit(&id, 10 * 1024).unwrap();
+        eng.start(&id).unwrap();
+        wait_status(&eng, &id, &[DownloadStatus::Downloading], 10).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let t = Instant::now();
+        eng.pause(&id).unwrap();
+        wait_status(&eng, &id, &[DownloadStatus::Paused], 10).await;
+        let el = t.elapsed().as_secs_f64();
+        assert!(el < 1.0, "duraklatma {el:.2} sn sürdü");
+        let d = eng.db().get_download(&id).unwrap();
+        assert_eq!(d.speed_limit, 10 * 1024, "hız sınırı kaybolmamalı");
+        let segs = eng.db().get_segments(&id).unwrap();
+        assert_eq!(segs.iter().map(|s| s.downloaded).sum::<u64>(), d.downloaded);
+    }
+    let eng = engine(&e, |_| {});
+    assert_eq!(eng.db().get_download(&id).unwrap().speed_limit, 10 * 1024, "yeniden açılışta sınır korunmalı");
+    eng.set_download_limit(&id, 0).unwrap();
+    eng.start(&id).unwrap();
+    wait_status(&eng, &id, &[DownloadStatus::Completed, DownloadStatus::Failed], 60).await;
+    let d = eng.db().get_download(&id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
+}

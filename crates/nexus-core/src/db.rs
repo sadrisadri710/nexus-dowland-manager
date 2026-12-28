@@ -297,18 +297,27 @@ impl Database {
         Ok(())
     }
 
-    /// Tüm alanları günceller (updated_at otomatik).
+    pub fn set_speed_limit(&self, id: &str, bytes_per_sec: u64) -> Result<()> {
+        let n = self.lock().execute("UPDATE downloads SET speed_limit=?2, updated_at=?3 WHERE id=?1", params![id, bytes_per_sec as i64, now()])?;
+        if n == 0 {
+            return Err(NexusError::NotFound(id.into()));
+        }
+        Ok(())
+    }
+
+    /// Tüm alanları günceller (updated_at otomatik). Hız sınırı hariç: o kullanıcıya aittir ve
+    /// çalışan bir işin eski kopyası onu ezmemeli; `set_speed_limit` ile değişir.
     pub fn update_download(&self, d: &Download) -> Result<()> {
         let conn = self.lock();
         let n = conn.execute(
             "UPDATE downloads SET url=?2,final_url=?3,file_name=?4,save_dir=?5,category=?6,mime_type=?7,total_size=?8,
-             downloaded=?9,status=?10,resumable=?11,connections=?12,queue_id=?13,priority=?14,speed_limit=?15,etag=?16,
-             last_modified=?17,referrer=?18,expected_sha256=?19,sha256=?20,error=?21,retry_count=?22,updated_at=?23,completed_at=?24
+             downloaded=?9,status=?10,resumable=?11,connections=?12,queue_id=?13,priority=?14,etag=?15,
+             last_modified=?16,referrer=?17,expected_sha256=?18,sha256=?19,error=?20,retry_count=?21,updated_at=?22,completed_at=?23
              WHERE id=?1",
             params![
                 d.id, d.url, d.final_url, d.file_name, d.save_dir, d.category, d.mime_type,
                 d.total_size.map(|v| v as i64), d.downloaded as i64, d.status.as_str(), d.resumable,
-                d.connections, d.queue_id, d.priority, d.speed_limit as i64, d.etag, d.last_modified,
+                d.connections, d.queue_id, d.priority, d.etag, d.last_modified,
                 d.referrer, d.expected_sha256, d.sha256, d.error, d.retry_count, now(),
                 d.completed_at.map(|t| t.to_rfc3339()),
             ],

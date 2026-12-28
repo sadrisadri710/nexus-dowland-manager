@@ -91,10 +91,10 @@ async fn fetch_part(ctx: &JobCtx, url: &str, tmp: &Path, seg: &SegState) -> Resu
         };
         let Some(chunk) = next else { break };
         let chunk = chunk.map_err(net_err)?;
-        for l in &ctx.limiters {
-            l.acquire(chunk.len()).await;
-        }
         f.write_all(&chunk).await?;
+        if !ctx.throttle(chunk.len()).await {
+            return Ok(());
+        }
         n += chunk.len() as u64;
         seg.downloaded.store(n, Ordering::Release);
     }

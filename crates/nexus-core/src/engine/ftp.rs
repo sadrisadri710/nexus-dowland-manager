@@ -230,12 +230,14 @@ async fn fetch_session<T: TokioTlsStream + Send>(
                 data = &data[..allowed];
             }
         }
-        for l in &ctx.limiters {
-            l.acquire(data.len()).await;
-        }
+        // Önce yaz, sonra bekle: duraklatılınca alınmış veri kaybolmaz.
         file.write_all(data).await?;
         write_pos += data.len() as u64;
         seg.downloaded.store(write_pos - seg.start, Ordering::Release);
+        if !ctx.throttle(data.len()).await {
+            file.flush().await?;
+            return Ok(());
+        }
         if seg.end().is_some_and(|e| write_pos > e) {
             break;
         }
