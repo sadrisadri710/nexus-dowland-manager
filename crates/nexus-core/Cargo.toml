@@ -24,6 +24,7 @@ percent-encoding = "2"
 interprocess = { version = "2", features = ["tokio"] }
 whoami = "1"
 semver = "1"
+roxmltree = "0.20"
 suppaftp = { version = "13", default-features = false, features = ["tokio", "tokio-rustls-ring"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

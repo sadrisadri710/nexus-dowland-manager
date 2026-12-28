@@ -224,7 +224,15 @@ impl Engine {
     pub async fn add(&self, req: NewDownload) -> Result<Download> {
         let url = probe::validate_url(&req.url)?;
         let headers = probe::browser_headers(req.cookies.as_deref(), req.user_agent.as_deref());
-        let media_kind = match req.media_kind.as_deref() { Some("hls") => "hls", _ => "file" }.to_string();
+        let path = url.path().to_ascii_lowercase();
+        let media_kind = match req.media_kind.as_deref() {
+            Some("hls") => "hls",
+            Some("dash") => "dash",
+            _ if path.ends_with(".m3u8") => "hls",
+            _ if path.ends_with(".mpd") => "dash",
+            _ => "file",
+        }
+        .to_string();
         let info = if media_kind == "file" { self.probe_with(url.as_str(), req.referrer.as_deref(), &headers).await.ok() } else { None };
         let settings = self.settings();
         let cats = self.db.list_categories()?;
@@ -235,6 +243,11 @@ impl Engine {
             .or_else(|| info.as_ref().map(|i| i.file_name.clone()))
             .or_else(|| probe::filename_from_url(&url).map(|n| probe::sanitize_filename(&n)))
             .unwrap_or_else(|| "indirme".into());
+        // Akış listesi adı (.m3u8/.mpd) yerine çıktı biçimi: kategori "Video" olsun.
+        let name = match (media_kind.as_str(), name.rsplit_once('.')) {
+            ("hls" | "dash", Some((stem, ext))) if ext.eq_ignore_ascii_case("m3u8") || ext.eq_ignore_ascii_case("mpd") => format!("{stem}.mp4"),
+            _ => name,
+        };
         let category = classify(&name, &cats);
         let save_dir = match req.save_dir.filter(|d| !d.trim().is_empty()) {
             Some(d) => d,
@@ -332,6 +345,7 @@ impl Engine {
     async fn finish_cancel(&self, id: &str) -> Result<()> {
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.hls"))).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.dash"))).await;
         self.db.replace_segments(id, &[])?;
         let mut d = self.db.get_download(id)?;
         d.downloaded = 0;
@@ -355,6 +369,7 @@ impl Engine {
         }
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.hls"))).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.dash"))).await;
         self.db.replace_segments(id, &[])?;
         let mut d = self.db.get_download(id)?;
         d.downloaded = 0;

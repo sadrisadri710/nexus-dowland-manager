@@ -93,8 +93,7 @@ async function renderPanel() {
     const b = document.createElement("button");
     b.className = "go";
     b.textContent = m.blocked ? "İndirilemez" : "İndir";
-    b.disabled = !!m.blocked || m.kind === "dash";
-    if (m.kind === "dash" && !m.blocked) b.title = "DASH indirme desteği sonraki sürümde";
+    b.disabled = !!m.blocked;
     b.addEventListener("click", async () => {
       b.disabled = true; b.textContent = "Gönderiliyor…";
       const r = await chrome.runtime.sendMessage({ type: "download-media", url: chosen, title, kind: m.kind });

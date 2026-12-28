@@ -81,7 +81,7 @@ pub struct Download {
     pub error: Option<String>,
     pub retry_count: u32,
     pub source: String,
-    /// "file" | "hls"
+    /// "file" | "hls" | "dash"
     #[serde(default = "default_kind")]
     pub media_kind: String,
     pub created_at: DateTime<Utc>,
@@ -108,7 +108,7 @@ pub struct NewDownload {
     pub cookies: Option<String>,
     #[serde(default)]
     pub user_agent: Option<String>,
-    /// "file" | "hls"
+    /// "file" | "hls" | "dash"
     #[serde(default)]
     pub media_kind: Option<String>,
 }

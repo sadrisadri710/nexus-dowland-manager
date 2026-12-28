@@ -67,7 +67,7 @@ pub fn parse_media(text: &str, base: &url::Url) -> Result<MediaPlaylist> {
     Ok(MediaPlaylist { init, segments })
 }
 
-async fn get_text(ctx: &JobCtx, url: &str) -> Result<String> {
+pub(crate) async fn get_text(ctx: &JobCtx, url: &str) -> Result<String> {
     let r = ctx.client.get(url).headers(ctx.headers.clone()).send().await.map_err(net_err)?;
     if !r.status().is_success() {
         return Err(status_err(r.status()));
@@ -102,33 +102,10 @@ async fn fetch_part(ctx: &JobCtx, url: &str, tmp: &Path, seg: &SegState) -> Resu
     Ok(())
 }
 
-pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
-    let mut d = ctx.db.get_download(&id)?;
-    ctx.db.set_status(&id, DownloadStatus::Probing, None)?;
-    let base = url::Url::parse(&d.url).map_err(|_| NexusError::InvalidUrl(d.url.clone()))?;
-    let mut text = get_text(&ctx, base.as_str()).await?;
-    let mut list_url = base.clone();
-    if text.contains("#EXT-X-STREAM-INF") {
-        let v = best_variant(&text, &base).ok_or_else(|| NexusError::Other("HLS varyantı bulunamadı.".into()))?;
-        list_url = url::Url::parse(&v).map_err(|_| NexusError::InvalidUrl(v.clone()))?;
-        text = get_text(&ctx, list_url.as_str()).await?;
-    }
-    let pl = parse_media(&text, &list_url)?;
-    let mut urls: Vec<String> = pl.init.iter().cloned().collect();
-    urls.extend(pl.segments.iter().cloned());
-    let ext = if pl.init.is_some() { "mp4" } else { "ts" };
-    if !d.file_name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
-        let stem = d.file_name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(d.file_name.clone());
-        d.file_name = format!("{stem}.{ext}");
-    }
-    d.final_url = Some(list_url.to_string());
-    d.status = DownloadStatus::Downloading;
-    d.resumable = true;
-    ctx.db.update_download(&d)?;
-    (ctx.on_started)();
-
-    let dir = ctx.cfg.temp_dir.join(format!("{id}.hls"));
-    tokio::fs::create_dir_all(&dir).await?;
+/// Adres listesindeki parçaları `dir` altına paralel indirir (her parça `NNNNNN.seg`).
+/// Biten parçalar sonraki oturumda yeniden indirilmez. Durdurulursa `Some(Outcome::Stopped)` döner.
+pub(crate) async fn download_parts(ctx: &Arc<JobCtx>, id: &str, urls: &[String], dir: &Path, label: &str, connections: u32) -> Result<Option<Outcome>> {
+    tokio::fs::create_dir_all(dir).await?;
     let seg_path = |i: usize| dir.join(format!("{i:06}.seg"));
     // Önceki oturumdan tamamlanan parçalar.
     let mut states = Vec::with_capacity(urls.len());
@@ -138,9 +115,9 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         states.push(s);
     }
     *ctx.progress.segments.lock().unwrap() = states.clone();
-    ctx.db.add_history(&id, "started", Some(&format!("HLS: {} parça", urls.len())), 0)?;
+    ctx.db.add_history(id, "started", Some(label), 0)?;
 
-    let sem = Arc::new(Semaphore::new(d.connections.clamp(1, 8) as usize));
+    let sem = Arc::new(Semaphore::new(connections.clamp(1, 8) as usize));
     let mut set = tokio::task::JoinSet::new();
     for (i, u) in urls.iter().enumerate() {
         if states[i].done.load(Ordering::Acquire) {
@@ -201,9 +178,43 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         return Err(e);
     }
     if ctx.cancel.is_cancelled() {
-        ctx.db.set_progress(&id, ctx.progress.downloaded())?;
-        return Ok(Outcome::Stopped(if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause }));
+        ctx.db.set_progress(id, ctx.progress.downloaded())?;
+        return Ok(Some(Outcome::Stopped(if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause })));
     }
+
+    Ok(None)
+}
+
+pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
+    let mut d = ctx.db.get_download(&id)?;
+    ctx.db.set_status(&id, DownloadStatus::Probing, None)?;
+    let base = url::Url::parse(&d.url).map_err(|_| NexusError::InvalidUrl(d.url.clone()))?;
+    let mut text = get_text(&ctx, base.as_str()).await?;
+    let mut list_url = base.clone();
+    if text.contains("#EXT-X-STREAM-INF") {
+        let v = best_variant(&text, &base).ok_or_else(|| NexusError::Other("HLS varyantı bulunamadı.".into()))?;
+        list_url = url::Url::parse(&v).map_err(|_| NexusError::InvalidUrl(v.clone()))?;
+        text = get_text(&ctx, list_url.as_str()).await?;
+    }
+    let pl = parse_media(&text, &list_url)?;
+    let mut urls: Vec<String> = pl.init.iter().cloned().collect();
+    urls.extend(pl.segments.iter().cloned());
+    let ext = if pl.init.is_some() { "mp4" } else { "ts" };
+    if !d.file_name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+        let stem = d.file_name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(d.file_name.clone());
+        d.file_name = format!("{stem}.{ext}");
+    }
+    d.final_url = Some(list_url.to_string());
+    d.status = DownloadStatus::Downloading;
+    d.resumable = true;
+    ctx.db.update_download(&d)?;
+    (ctx.on_started)();
+
+    let dir = ctx.cfg.temp_dir.join(format!("{id}.hls"));
+    if let Some(stopped) = download_parts(&ctx, &id, &urls, &dir, &format!("HLS: {} parça", urls.len()), d.connections).await? {
+        return Ok(stopped);
+    }
+    let seg_path = |i: usize| dir.join(format!("{i:06}.seg"));
 
     // Birleştir.
     ctx.progress.phase.store(2, Ordering::Release);

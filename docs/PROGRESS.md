@@ -76,7 +76,13 @@
 
 ### Bilinen eksikler
 - Kod imzalama sertifikası yok (SmartScreen uyarısı). Chrome Web Mağazası yayını yapılmadı (geliştirici modunda yükleme).
-- FTP ve DASH indirme yok; blob/MSE akışları algılanamaz (Chrome kısıtı); POST ile başlayan indirmeler aktarılamayabilir.
+- blob/MSE akışları algılanamaz (Chrome kısıtı); POST ile başlayan indirmeler aktarılamayabilir. WebM DASH'te ses ayrı dosyaya yazılır; çok bölümlü DASH ve bayt aralıklı SegmentList desteklenmez. FTP proxy kullanmaz.
 - Çerezler yalnızca bellekte tutulduğu için oturum gerektiren bir indirme, uygulama yeniden açıldıktan sonra devam edemeyebilir.
 - İngilizce arayüz çevirisi kısmi. Firefox desteği yok (gelecek sürüm).
 - Windows'ta henüz elle denenmeyenler: MSI kurulumu, kaldırma, tepsi menüsü, uyku/kapatma eylemleri, Edge.
+
+## Sonraki sürüm (test.4 adayı)
+- FTP/FTPS indirme: REST ile çok parçalı ve kaldığı yerden devam, 421'de bağlantı azaltma, parola gizleme (3 test, yerel FTP sunucusu).
+- DASH indirme: SegmentTemplate ($Number$/$Time$/SegmentTimeline), SegmentList, tek dosya; görüntü + ses tek MP4'te birleştirilir (kutu düzeyinde, yeniden kodlama yok). ffmpeg ile üretilen gerçek akışla ffprobe/ffmpeg doğrulaması (test, ffmpeg yoksa atlanır). DRM ve canlı sunumlar reddedilir.
+- Sunucu bağlantı sınırlaması (429/503): bağlantı sayısı düşürülür, Retry-After beklenir.
+- Edge'de http zip bulgusu: sunucu (thinkbroadband) bu IP'ye 403 döndürüyordu; indirme hiç başlamadığı için uzantının yakalayacağı bir şey yoktu. Uzantı hatası değil.

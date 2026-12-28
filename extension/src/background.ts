@@ -254,7 +254,7 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
         const tabId = msg.tabId ?? sender.tab?.id;
         const item = tabId != null ? (await getMedia(tabId)).find((m) => m.url === msg.url) : undefined;
         if (item?.blocked) return { ok: false, error: `${item.blocked}: bu içerik indirilemez.` };
-        const ext = item?.kind === "hls" ? "ts" : extensionOf(msg.url) ?? "mp4";
+        const ext = item?.kind === "hls" || item?.kind === "dash" ? "mp4" : extensionOf(msg.url) ?? "mp4";
         const safeTitle = msg.title?.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 150);
         try {
           const r = await sendToApp({

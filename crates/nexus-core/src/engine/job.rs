@@ -176,9 +176,16 @@ fn stopped(ctx: &JobCtx) -> Option<StopReason> {
 }
 
 pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
-    if ctx.db.get_download(&id)?.media_kind == "hls" {
-        tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;
-        return super::hls::run(ctx, id).await;
+    match ctx.db.get_download(&id)?.media_kind.as_str() {
+        "hls" => {
+            tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;
+            return super::hls::run(ctx, id).await;
+        }
+        "dash" => {
+            tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;
+            return super::dash::run(ctx, id).await;
+        }
+        _ => {}
     }
     let mut d = ctx.db.get_download(&id)?;
     tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;

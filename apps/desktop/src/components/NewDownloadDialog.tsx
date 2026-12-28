@@ -16,7 +16,8 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [fileName, setFileName] = useState(external?.fileName ?? "");
-  const isHls = external?.mediaKind === "hls";
+  const isHls = external?.mediaKind === "hls" || external?.mediaKind === "dash";
+  const isDash = external?.mediaKind === "dash";
   const [saveDir, setSaveDir] = useState("");
   const [connections, setConnections] = useState(settings.connection.defaultConnections);
   const [queueId, setQueueId] = useState("main");
@@ -64,7 +65,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
 
   const validUrl = /^(https?|ftps?):\/\/\S+/i.test(url.trim());
   return (
-    <Modal title={external ? (isHls ? "Tarayıcıdan video (HLS)" : "Tarayıcıdan indirme") : "Yeni indirme"} onClose={() => { if (external) api.discardPending(external.token); onClose(); }} width={620} footer={<>
+    <Modal title={external ? (isHls ? `Tarayıcıdan video (${isDash ? "DASH" : "HLS"})` : "Tarayıcıdan indirme") : "Yeni indirme"} onClose={() => { if (external) api.discardPending(external.token); onClose(); }} width={620} footer={<>
       <button className="btn btn-ghost" onClick={() => { if (external) api.discardPending(external.token); onClose(); }}>İptal</button>
       <button className="btn btn-ghost" disabled={!validUrl || busy} onClick={() => submit(true)} title="Listeye ekle, sonra başlat"><Clock size={15} /> Daha sonra</button>
       <button className="btn btn-primary" disabled={!validUrl || busy} onClick={() => submit(false)}>
@@ -79,7 +80,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         <div><div className="muted">Tür</div><div className="font-semibold">{info ? `${fileType(info.fileName)}${info.mimeType ? ` · ${info.mimeType}` : ""}` : "—"}</div></div>
         <div><div className="muted">Devam ettirme</div><div className="font-semibold">{info ? (info.resumable ? <span className="text-ok">Destekleniyor</span> : <span className="text-wait">Desteklenmiyor (tek bağlantı)</span>) : "—"}</div></div>
       </div>
-      {isHls && <div className="mb-2 text-[12px] muted">Akış parçaları indirilip tek dosyada birleştirilecek. Toplam boyut indirme sırasında tahmin edilir.</div>}
+      {isHls && <div className="mb-2 text-[12px] muted">Akış parçaları indirilip tek dosyada birleştirilecek{isDash ? " (en yüksek kalitedeki görüntü ve ses)" : ""}. Toplam boyut indirme sırasında tahmin edilir.</div>}
       {probing && <div className="flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> Dosya bilgileri alınıyor…</div>}
       {probeError && <div className="text-[12px] text-wait">Bilgi alınamadı: {probeError}. Yine de eklenebilir.</div>}
       <Field label="Dosya adı"><input className="field" value={fileName} onChange={(e) => setFileName(e.target.value)} placeholder="Sunucudan alınacak" /></Field>
