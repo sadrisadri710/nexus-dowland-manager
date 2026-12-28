@@ -276,6 +276,7 @@ async fn prefetched_info_is_reused_by_dialog_and_download() {
 #[tokio::test]
 async fn peek_starts_fetch_and_returns_when_ready() {
     let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    if !have("ffmpeg") { eprintln!("ffmpeg yok, test atlandı"); return; }
     let e = setup(&yt).await;
     let page = format!("{}/sayfa.html", e.base);
     assert!(e.eng.site_info_peek(&page, None).is_none(), "ilk sorguda hazırlanıyor olmalı");
