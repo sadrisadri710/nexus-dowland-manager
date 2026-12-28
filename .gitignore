@@ -7,3 +7,7 @@ dist/
 apps/desktop/src-tauri/gen/
 extension/dist/
 *.pem
+extension/dist-store/
+extension/nexus-extension-store.zip
+apps/desktop/src-tauri/resources/extension/*
+!apps/desktop/src-tauri/resources/extension/.gitkeep

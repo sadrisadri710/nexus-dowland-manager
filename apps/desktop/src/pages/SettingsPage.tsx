@@ -160,6 +160,10 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
             <div className="py-3 text-[12px] muted">Kategori–klasör eşleştirmeleri “Kategoriler” sayfasından düzenlenir.</div>
           </>}
           {tab === "browser" && <>
+            <div className="flex items-center justify-between gap-3 py-2">
+              <span className="text-[13px]">Tarayıcı eklentisi (Chrome, Edge, Brave)</span>
+              <button className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event("nexus:extension-setup"))}>Eklentiyi kur / bağlantıyı denetle</button>
+            </div>
             <Toggle checked={s.browser.captureEnabled} onChange={(v) => set("browser", { captureEnabled: v })} label="Tarayıcı indirmelerini yakala" />
             <Toggle checked={s.browser.askBeforeDownload} onChange={(v) => set("browser", { askBeforeDownload: v })} label="İndirmeden önce onay iste" />
             <Field label="En küçük yakalama boyutu (KB)"><input type="number" min={0} className="field" value={s.browser.minCaptureSizeKb} onChange={(e) => set("browser", { minCaptureSizeKb: +e.target.value })} /></Field>

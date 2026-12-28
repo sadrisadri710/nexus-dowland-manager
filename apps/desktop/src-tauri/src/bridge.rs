@@ -31,7 +31,7 @@ async fn handle(app: AppHandle, msg: Value) -> Value {
     match msg.get("type").and_then(|t| t.as_str()).unwrap_or("") {
         "hello" | "ping" => {
             let browser = s(&msg, "browser").unwrap_or_else(|| "chrome".into());
-            let _ = engine.db().touch_browser(&browser, None, s(&msg, "extensionVersion").as_deref());
+            let _ = engine.db().touch_browser(&browser, s(&msg, "extensionId").as_deref(), s(&msg, "extensionVersion").as_deref());
             json!({ "type": "hello", "version": env!("CARGO_PKG_VERSION"), "appRunning": true })
         }
         "status" => {

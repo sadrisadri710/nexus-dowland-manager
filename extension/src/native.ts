@@ -67,9 +67,18 @@ export class NativeClient {
   /** Bağlantıyı doğrular; uygulama sürümünü öğrenir. */
   async hello(): Promise<boolean> {
     try {
-      const r = await this.request({ type: "hello", protocol: PROTOCOL_VERSION, browser: "chrome", extensionVersion: chrome.runtime.getManifest().version }, 5000);
+      const r = await this.request({ type: "hello", protocol: PROTOCOL_VERSION, browser: detectBrowser(), extensionId: chrome.runtime.id, extensionVersion: chrome.runtime.getManifest().version }, 5000);
       if (r.type === "hello" || r.type === "pong") { this.appVersion = r.version; this.set("connected", ""); return true; }
       return false;
     } catch { return false; }
   }
+}
+
+/** Uygulamadaki "bağlı tarayıcılar" listesi için tarayıcıyı tanır. */
+function detectBrowser(): string {
+  const ua = navigator.userAgent;
+  if ((navigator as unknown as { brave?: unknown }).brave) return "brave";
+  if (/\bEdg\//.test(ua)) return "edge";
+  if (/\bOPR\//.test(ua)) return "opera";
+  return "chrome";
 }

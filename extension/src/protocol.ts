@@ -22,7 +22,7 @@ export interface AddRequest {
 }
 
 export type HostRequest =
-  | { type: "hello"; protocol: number; browser: string; extensionVersion: string }
+  | { type: "hello"; protocol: number; browser: string; extensionId?: string; extensionVersion: string }
   | { type: "ping" }
   | AddRequest
   | { type: "status" }

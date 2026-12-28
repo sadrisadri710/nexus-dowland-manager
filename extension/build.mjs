@@ -1,10 +1,16 @@
 // Uzantıyı dist/ klasörüne derler. Chrome'da "Paketlenmemiş öğe yükle" ile dist/ seçilir.
+// `--store`: Chrome Web Mağazası paketi (dist-store/ + nexus-extension-store.zip). Mağaza kendi
+// anahtarını kullandığı için manifestteki "key" çıkarılır ve kod küçültülür.
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
+const store = process.argv.includes("--store");
+const out = store ? "dist-store" : "dist";
+
 const brand = JSON.parse(readFileSync("../config/brand.json", "utf8"));
-rmSync("dist", { recursive: true, force: true });
-mkdirSync("dist", { recursive: true });
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
 
 await build({
   entryPoints: {
@@ -17,14 +23,21 @@ await build({
   bundle: true,
   format: "esm",
   target: "chrome116",
-  outdir: "dist",
+  outdir: out,
   define: { __HOST_NAME__: JSON.stringify(brand.nativeHostName), __PRODUCT__: JSON.stringify(brand.productName) },
-  minify: process.argv.includes("--minify"),
+  minify: store || process.argv.includes("--minify"),
 });
 
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 manifest.name = brand.productName;
-writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2));
-cpSync("static", "dist", { recursive: true });
-cpSync("icons", "dist/icons", { recursive: true });
-console.log("dist/ hazır");
+if (store) delete manifest.key;
+writeFileSync(`${out}/manifest.json`, JSON.stringify(manifest, null, 2));
+cpSync("static", out, { recursive: true });
+cpSync("icons", `${out}/icons`, { recursive: true });
+if (store) {
+  rmSync("nexus-extension-store.zip", { force: true });
+  execFileSync("zip", ["-qr", "../nexus-extension-store.zip", "."], { cwd: out });
+  console.log("dist-store/ ve nexus-extension-store.zip hazır");
+} else {
+  console.log(`${out}/ hazır`);
+}

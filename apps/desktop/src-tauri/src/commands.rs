@@ -376,6 +376,34 @@ pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAd
     }).collect()
 }
 
+// ---------------- tarayıcı eklentisi kurulumu ----------------
+
+#[tauri::command]
+pub fn extension_setup(state: State<AppState>) -> CmdResult<crate::ext_setup::ExtensionSetup> {
+    let dir = crate::ext_setup::target_dir(&state.data_dir);
+    let connected = state
+        .engine
+        .db()
+        .list_browsers()
+        .map_err(ui)?
+        .into_iter()
+        .map(|(browser, extension_id, last_seen, version)| crate::ext_setup::ConnectedBrowser { browser, extension_id, last_seen, version })
+        .collect();
+    let b = nexus_core::brand::brand();
+    let store = if b.store_extension_id.trim().is_empty() { b.edge_store_extension_id } else { b.store_extension_id };
+    Ok(crate::ext_setup::ExtensionSetup {
+        path: dir.join("manifest.json").is_file().then(|| dir.display().to_string()),
+        browsers: crate::ext_setup::detect_browsers(),
+        connected,
+        store_extension_id: (!store.trim().is_empty()).then_some(store),
+    })
+}
+
+#[tauri::command]
+pub fn open_extensions_page(browser: String) -> CmdResult<()> {
+    crate::ext_setup::open_extensions_page(&browser)
+}
+
 // ---------------- video siteleri (yt-dlp) ----------------
 
 #[tauri::command]

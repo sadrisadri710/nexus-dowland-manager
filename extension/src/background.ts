@@ -6,6 +6,7 @@ import { canonicalVideoPage, extensionOf, isStreamFragmentHost, isVideoSite, med
 import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
 
 declare const __PRODUCT__: string;
+/** Chrome Web Mağazası sürümü: mağaza kuralları gereği YouTube'a özel özellikler kapalı. */
 const native = new NativeClient();
 
 // ---------------- yardımcılar ----------------

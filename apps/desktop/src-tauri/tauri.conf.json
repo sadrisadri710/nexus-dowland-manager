@@ -63,7 +63,10 @@
     },
     "externalBin": [
       "binaries/nexus-host"
-    ]
+    ],
+    "resources": {
+      "resources/extension/": "extension/"
+    }
   },
   "mainBinaryName": "nexus-desktop"
 }

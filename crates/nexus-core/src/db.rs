@@ -692,6 +692,14 @@ impl Database {
 
     // ---------- browser integrations ----------
 
+    /// Uzantının bağlandığı tarayıcılar: (tarayıcı, uzantı kimliği, son görülme, sürüm).
+    pub fn list_browsers(&self) -> Result<Vec<(String, Option<String>, Option<String>, Option<String>)>> {
+        let conn = self.lock();
+        let mut st = conn.prepare("SELECT browser, extension_id, last_seen, version FROM browser_integrations ORDER BY last_seen DESC")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     pub fn touch_browser(&self, browser: &str, extension_id: Option<&str>, version: Option<&str>) -> Result<()> {
         self.lock().execute(
             "INSERT INTO browser_integrations (browser,extension_id,last_seen,version) VALUES (?1,?2,?3,?4)

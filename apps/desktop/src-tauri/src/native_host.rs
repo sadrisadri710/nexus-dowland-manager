@@ -16,6 +16,31 @@ pub const REG_KEYS: &[(&str, &str)] = &[
     ("chromium", r"Software\Chromium\NativeMessagingHosts"),
 ];
 
+/// Mağazadaki eklentinin tarayıcılara "harici eklenti" olarak tanıtıldığı anahtarlar
+/// (HKCU; yönetici izni gerekmez). Edge ve Brave, Chrome Web Mağazası eklentilerini de kurar.
+#[cfg(windows)]
+pub const EXTERNAL_EXT_KEYS: &[(&str, &str)] = &[
+    ("chrome", r"Software\Google\Chrome\Extensions"),
+    ("edge", r"Software\Microsoft\Edge\Extensions"),
+    ("brave", r"Software\BraveSoftware\Brave-Browser\Extensions"),
+];
+#[cfg(windows)]
+pub const CHROME_STORE_UPDATE_URL: &str = "https://clients2.google.com/service/update2/crx";
+#[cfg(windows)]
+pub const EDGE_STORE_UPDATE_URL: &str = "https://edge.microsoft.com/extensionwebstorebase/v1/crx";
+
+/// Tarayıcıya tanıtılacak mağaza eklentisi: (kimlik, güncelleme adresi). Edge'in kendi mağaza
+/// kimliği varsa onu, yoksa Chrome Web Mağazası sürümünü kullanır.
+#[cfg(windows)]
+pub fn external_extension(b: &nexus_core::brand::Brand, browser: &str) -> Option<(String, &'static str)> {
+    let edge = b.edge_store_extension_id.trim();
+    if browser == "edge" && !edge.is_empty() {
+        return Some((edge.to_string(), EDGE_STORE_UPDATE_URL));
+    }
+    let id = b.store_extension_id.trim();
+    (!id.is_empty()).then(|| (id.to_string(), CHROME_STORE_UPDATE_URL))
+}
+
 pub fn host_exe() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let name = if cfg!(windows) { "nexus-host.exe" } else { "nexus-host" };
@@ -30,7 +55,7 @@ fn manifest(host: &Path) -> serde_json::Value {
         "description": format!("{} tarayıcı köprüsü", b.product_name),
         "path": host.display().to_string(),
         "type": "stdio",
-        "allowed_origins": b.extension_ids.iter().map(|id| format!("chrome-extension://{id}/")).collect::<Vec<_>>(),
+        "allowed_origins": b.allowed_extension_ids().iter().map(|id| format!("chrome-extension://{id}/")).collect::<Vec<_>>(),
     })
 }
 
@@ -54,6 +79,15 @@ pub fn register(data_dir: &Path) -> Result<Vec<String>, String> {
             key.set_value("", &path.display().to_string()).map_err(|e| e.to_string())?;
             done.push(browser.to_string());
         }
+        // Mağaza eklentisi: tarayıcı bir sonraki açılışta eklentiyi indirir ve bir kez onay ister.
+        // Kullanıcı eklentiyi kaldırırsa tarayıcı bunu hatırlar ve yeniden kurmaz.
+        for (browser, base) in EXTERNAL_EXT_KEYS {
+            if let Some((id, url)) = external_extension(&b, browser) {
+                if let Ok((key, _)) = hkcu.create_subkey(format!(r"{base}\{id}")) {
+                    let _ = key.set_value("update_url", &url);
+                }
+            }
+        }
     }
     #[cfg(not(windows))]
     {
@@ -72,6 +106,14 @@ pub fn register(data_dir: &Path) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn store_id_is_allowed() {
+        let mut b = nexus_core::brand::brand();
+        b.store_extension_id = "abcdefghijklmnopabcdefghijklmnop".into();
+        let ids = b.allowed_extension_ids();
+        assert!(ids.contains(&"abcdefghijklmnopabcdefghijklmnop".to_string()));
+        assert!(ids.contains(&b.extension_ids[0]));
+    }
     #[test]
     fn manifest_shape() {
         let m = manifest(Path::new("C:\\Program Files\\Nexus\\nexus-host.exe"));

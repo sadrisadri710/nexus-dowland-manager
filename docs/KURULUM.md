@@ -15,22 +15,23 @@ Bu kılavuz Nexus Download Manager'ı Windows 10/11'e kurmayı ve Chrome/Edge uz
 
 Uygulama her açılışta tarayıcı kaydını yeniden doğrular. Uygulamanın yerini taşısanız bile köprü çalışmaya devam eder.
 
-## 2. Chrome / Edge uzantısı
+## 2. Chrome / Edge / Brave eklentisi
 
-Uzantı henüz Chrome Web Mağazası'nda değil. Geliştirici modunda yüklenir:
+Eklenti Nexus kurulumuyla birlikte gelir ve `%LOCALAPPDATA%\Nexus Download Manager\tarayici-eklentisi` klasörüne yerleşir. Nexus her güncellendiğinde bu klasör de kendiliğinden yenilenir; tarayıcı eklentiyi aynı yerden yüklemeye devam eder.
 
-1. Sürüm sayfasından `nexus-chrome-extension.zip` dosyasını indirin. Zip'i **kalıcı** bir klasöre açın, örneğin `C:\Nexus\uzanti`. Uzantı o klasörden çalışır, klasörü silmeyin.
-2. Chrome'da `chrome://extensions` sayfasını açın (Edge'de `edge://extensions`).
-3. Sağ üstten **Geliştirici modu**nu açın.
-4. **Paketlenmemiş öğe yükle** düğmesine basıp açtığınız klasörü seçin.
-5. Araç çubuğundaki Nexus simgesine tıklayın. Durum **Bağlı** görünmelidir.
+Nexus ilk açılışta, bağlı bir tarayıcı yoksa **Tarayıcı eklentisini kur** penceresini gösterir (sonra açmak için: Ayarlar > Tarayıcı > *Eklentiyi kur / bağlantıyı denetle*):
 
-Uzantı kimliği her zaman `appoaemllhhmcbkkfaccakdkomlngfee` olur. Köprü yalnızca bu kimliğe izin verir.
+1. Tarayıcınızı seçip **eklentiler sayfasını aç**'a basın. Klasör yolu bu sırada panoya kopyalanır.
+2. Sağ üstten **Geliştirici modu**nu açın.
+3. **Paketlenmemiş öğe yükle**'ye basın, açılan pencerenin adres çubuğuna **Ctrl+V** ile yolu yapıştırıp **Klasör seç**'e basın.
+4. Pencere eklentinin bağlandığını kendiliğinden görür ve "Eklenti bağlandı" der.
 
-### Chrome Web Mağazası'nda yayınlama (geliştiriciler için)
-- `extension` klasöründe `npm ci && node build.mjs --minify` çalıştırın, ardından `dist` klasörünü zip'leyin.
-- Mağaza yeni bir uzantı kimliği verir. Bu kimliği `config/brand.json` → `extensionIds` listesine ekleyip uygulamayı yeniden derleyin. Böylece köprü iki kimliği de kabul eder.
-- Mağazaya yüklemeden önce `manifest.json` içindeki `key` alanını kaldırın. Bu anahtar yalnızca geliştirici kurulumunda sabit kimlik için kullanılır.
+Chrome, Web Mağazası dışındaki eklentilerin kullanıcıya sorulmadan kurulmasına izin vermez; bu yüzden bu adımlar bir kez gerekir.
+
+Geliştirici eklentisinin kimliği her zaman `appoaemllhhmcbkkfaccakdkomlngfee` olur. Köprü yalnızca izinli kimliklere yanıt verir.
+
+### Mağaza sürümü
+Eklenti Chrome Web Mağazası'nda ve Edge Eklentileri'nde yayınlanınca kimlikleri `config/brand.json` → `storeExtensionId` ve `edgeStoreExtensionId` alanlarına yazılır. Bundan sonraki kurulumlar eklentiyi Chrome, Edge ve Brave'e kendisi tanıtır; tarayıcı yeniden açıldığında bir kez "etkinleştirilsin mi?" diye sorar. Gönderim metinleri ve görseller: `docs/magaza/`.
 
 ## 3. Bağlantı sorunları
 

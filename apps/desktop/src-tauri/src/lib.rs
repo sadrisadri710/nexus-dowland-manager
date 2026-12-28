@@ -1,5 +1,6 @@
 mod bridge;
 mod commands;
+mod ext_setup;
 mod native_host;
 mod power;
 mod state;
@@ -122,6 +123,15 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            // Kurulumla gelen tarayıcı eklentisini sabit klasöre eşitle (güncellemede yenilenir).
+            if let Ok(res) = app.path().resource_dir() {
+                let (bundled, dd) = (res.join("extension"), data_dir.clone());
+                std::thread::spawn(move || {
+                    if let Err(e) = ext_setup::sync(&bundled, &dd) {
+                        tracing::warn!("{e}");
+                    }
+                });
+            }
             let state = state::AppState::init(data_dir)?;
             let tray_enabled = state.engine.settings().general.run_in_tray;
             let want_autostart = state.engine.settings().general.launch_on_startup;
@@ -173,6 +183,8 @@ pub fn run() {
             commands::app_info,
             commands::check_update,
             commands::site_info,
+            commands::extension_setup,
+            commands::open_extensions_page,
             commands::tool_status,
             commands::install_tools,
             commands::update_ytdlp,

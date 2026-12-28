@@ -25,10 +25,16 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node build.mjs --minify
+      - name: Chrome Web Mağazası paketi
+        run: node build.mjs --store
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-chrome-extension
           path: extension/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-extension-store
+          path: extension/nexus-extension-store.zip
 
   windows:
     name: Windows derleme ve test
@@ -66,6 +72,13 @@ jobs:
           if command -v ffmpeg >/dev/null; then ffmpeg -hide_banner -version | head -n 1 || true; else echo "ffmpeg yok: video sitesi testleri atlanacak"; fi
       - name: Rust testleri
         run: cargo test --workspace
+      - name: Kurulumla gelen tarayıcı eklentisi
+        shell: bash
+        run: |
+          cd extension && npm ci && node build.mjs --minify && cd ..
+          rm -rf apps/desktop/src-tauri/resources/extension/*
+          cp -r extension/dist/. apps/desktop/src-tauri/resources/extension/
+          ls apps/desktop/src-tauri/resources/extension
       - name: Arayüz bağımlılıkları
         working-directory: apps/desktop
         run: npm ci
@@ -97,6 +110,7 @@ jobs:
           find art/nexus-windows -name '*.exe' -path '*nsis*' -exec cp {} out/ \;
           find art/nexus-windows -name '*.msi' -exec cp {} out/ \;
           (cd art/nexus-chrome-extension && zip -qr ../../out/nexus-chrome-extension.zip .)
+          cp art/nexus-extension-store/nexus-extension-store.zip out/
           ls -la out
       - name: GitHub Release
         env:

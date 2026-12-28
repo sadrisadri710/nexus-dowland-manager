@@ -91,3 +91,7 @@ export interface UpdateInfo {
   current: string; latest: string | null; available: boolean;
   pageUrl: string | null; installerUrl: string | null; notes: string | null; publishedAt: string | null;
 }
+
+export interface BrowserApp { id: string; name: string; exe: string; extensionsUrl: string; }
+export interface ConnectedBrowser { browser: string; extensionId: string | null; lastSeen: string | null; version: string | null; }
+export interface ExtensionSetup { path: string | null; browsers: BrowserApp[]; connected: ConnectedBrowser[]; storeExtensionId: string | null; }

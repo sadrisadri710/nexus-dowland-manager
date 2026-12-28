@@ -4,6 +4,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DetailDialog } from "./components/DetailDialog";
 import { NewDownloadDialog } from "./components/NewDownloadDialog";
 import { Modal } from "./components/Modal";
+import { ExtensionSetupDialog, extensionSetupDismissed } from "./components/ExtensionSetupDialog";
 import type { RowAction } from "./components/DownloadTable";
 import { Sidebar, type View } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
@@ -56,6 +57,17 @@ export default function App() {
   const [afterDone, setAfterDone] = useState<{ action: AfterDone; left: number } | null>(null);
   const [afterRev, setAfterRev] = useState(0);
   const [external, setExternal] = useState<ExternalAdd | null>(null);
+  const [extSetup, setExtSetup] = useState(false);
+  // İlk açılışta: hiçbir tarayıcı bağlanmadıysa eklenti kurulumunu öner.
+  useEffect(() => {
+    if (!inTauri || extensionSetupDismissed()) return;
+    api.extensionSetup().then((r) => { if (r.path && r.connected.length === 0) setExtSetup(true); }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const h = () => setExtSetup(true);
+    window.addEventListener("nexus:extension-setup", h);
+    return () => window.removeEventListener("nexus:extension-setup", h);
+  }, []);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2600); };
 
   const reload = useCallback(async () => {
@@ -254,6 +266,7 @@ export default function App() {
           </p>
         </Modal>
       )}
+      {extSetup && <ExtensionSetupDialog onClose={() => setExtSetup(false)} />}
       {toast && <div className="card fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 text-[13px] fade-in">{toast}</div>}
     </div>
   );

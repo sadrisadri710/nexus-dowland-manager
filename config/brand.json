@@ -15,5 +15,7 @@
   "extensionIds": [
     "appoaemllhhmcbkkfaccakdkomlngfee"
   ],
-  "updateRepo": "sadrisadri710/nexus-dowland-manager"
+  "updateRepo": "sadrisadri710/nexus-dowland-manager",
+  "storeExtensionId": "",
+  "edgeStoreExtensionId": ""
 }

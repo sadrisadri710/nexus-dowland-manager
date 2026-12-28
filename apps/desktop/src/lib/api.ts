@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo } from "./types";
+import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -18,6 +18,8 @@ export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   checkUpdate: (includePrerelease: boolean) => call<UpdateInfo>("check_update", { includePrerelease }),
   siteInfo: (url: string, token?: string | null) => call<SiteInfo>("site_info", { url, token: token ?? null }),
+  extensionSetup: () => call<ExtensionSetup>("extension_setup"),
+  openExtensionsPage: (browser: string) => call<void>("open_extensions_page", { browser }),
   toolStatus: () => call<ToolStatus>("tool_status"),
   installTools: () => call<void>("install_tools"),
   updateYtdlp: () => call<void>("update_ytdlp"),

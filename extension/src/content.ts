@@ -4,6 +4,8 @@
 import type { MediaItem } from "./storage.ts";
 import { formatBytes, isVideoSite, isYouTubeVideoPage } from "./rules.ts";
 
+/** Chrome Web Mağazası sürümü: mağaza kuralları gereği YouTube'a özel düğme yok. */
+
 const seen = new Set<string>();
 
 function scan() {
