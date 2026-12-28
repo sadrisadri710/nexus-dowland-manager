@@ -46,6 +46,12 @@ pub struct SegState {
 }
 
 impl SegState {
+    /// Sonu bilinmeyen, etkin tek parça (dış araçla yapılan indirmeler için).
+    pub(crate) fn new_open(idx: u32, downloaded: u64) -> Self {
+        let s = Self::new(idx, 0, None, downloaded, false);
+        s.active.store(true, Ordering::Release);
+        s
+    }
     fn new(idx: u32, start: u64, end: Option<u64>, downloaded: u64, done: bool) -> Self {
         Self {
             idx,
@@ -135,6 +141,11 @@ pub struct JobCtx {
     pub cfg: JobConfig,
     /// Bilgi alma bitip indirme başladığında arayüze haber verir.
     pub on_started: Arc<dyn Fn() + Send + Sync>,
+    /// Video siteleri (yt-dlp) için araçlar ve ayarlar.
+    pub tools: Arc<super::tools::Tools>,
+    pub video: crate::settings::VideoSiteSettings,
+    /// yt-dlp'ye verilecek proxy adresi (parolasız).
+    pub proxy_url: Option<String>,
 }
 
 impl JobCtx {
@@ -195,6 +206,14 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         "dash" => {
             tokio::fs::create_dir_all(&ctx.cfg.temp_dir).await?;
             return super::dash::run(ctx, id).await;
+        }
+        k if super::site::quality_of(k).is_some() => {
+            if !ctx.video.enabled {
+                return Err(NexusError::Other("Video siteleri desteği Ayarlar'da kapalı.".into()));
+            }
+            let tools = ctx.tools.ensure(&ctx.client, &ctx.video).await?;
+            let proxy = ctx.proxy_url.clone();
+            return super::site::run(ctx, id, tools, proxy).await;
         }
         _ => {}
     }

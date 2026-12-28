@@ -1,0 +1,492 @@
+//! Video sitelerinden (YouTube, Vimeo, X, Instagram, TikTok ve yt-dlp'nin desteklediği
+//! diğer siteler) indirme. Sayfa adresi yt-dlp ile çözümlenir; görüntü ve ses ayrı
+//! geliyorsa ffmpeg ile tek dosyada birleştirilir.
+//!
+//! İndirme kaydında `media_kind` "site:<kalite>" biçimindedir; kalite "best",
+//! en çok yükseklik ("1080") ya da "audio" olabilir.
+//!
+//! DRM'li içerik (Widevine/PlayReady/FairPlay) desteklenmez: yt-dlp bu biçimleri
+//! listeler ama indirmez; biz de bunları seçeneklerden çıkarıp açıkça bildiririz.
+//! Tarayıcı çerezleri yt-dlp'ye verilmez.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+use super::job::{JobCtx, Outcome, SegState, StopReason};
+use super::tools::{command, Resolved};
+use crate::error::{NexusError, Result};
+use crate::models::DownloadStatus;
+
+pub const KIND_PREFIX: &str = "site:";
+
+/// Kaydın media_kind değerinden kalite seçimini çıkarır.
+pub fn quality_of(media_kind: &str) -> Option<&str> {
+    media_kind.strip_prefix(KIND_PREFIX).or((media_kind == "site").then_some("best"))
+}
+
+pub fn kind_for(quality: &str) -> String {
+    let q = quality.trim();
+    let q = if q == "best" || q == "audio" || (!q.is_empty() && q.chars().all(|c| c.is_ascii_digit())) { q } else { "best" };
+    format!("{KIND_PREFIX}{q}")
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteQuality {
+    /// "best", "1080", "720", …, "audio"
+    pub id: String,
+    pub label: String,
+    pub height: Option<u32>,
+    /// Görüntü + ses tahmini boyutu.
+    pub size: Option<u64>,
+    /// Çıktı uzantısı (mp4 / m4a / webm …)
+    pub ext: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteInfo {
+    pub title: String,
+    pub site: String,
+    pub page_url: String,
+    pub duration: Option<f64>,
+    pub thumbnail: Option<String>,
+    pub uploader: Option<String>,
+    pub qualities: Vec<SiteQuality>,
+    /// Önerilen dosya adı (uzantısız, temizlenmiş).
+    pub file_stem: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawInfo {
+    title: Option<String>,
+    extractor_key: Option<String>,
+    webpage_url: Option<String>,
+    duration: Option<f64>,
+    thumbnail: Option<String>,
+    uploader: Option<String>,
+    is_live: Option<bool>,
+    live_status: Option<String>,
+    #[serde(rename = "_type")]
+    kind: Option<String>,
+    #[serde(default)]
+    formats: Vec<RawFormat>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct RawFormat {
+    ext: Option<String>,
+    height: Option<u32>,
+    vcodec: Option<String>,
+    acodec: Option<String>,
+    filesize: Option<f64>,
+    filesize_approx: Option<f64>,
+    tbr: Option<f64>,
+    has_drm: Option<serde_json::Value>,
+    protocol: Option<String>,
+}
+
+impl RawFormat {
+    fn drm(&self) -> bool {
+        matches!(&self.has_drm, Some(serde_json::Value::Bool(true)))
+            || matches!(&self.has_drm, Some(serde_json::Value::String(s)) if s != "maybe")
+    }
+    fn has_video(&self) -> bool {
+        self.vcodec.as_deref().is_some_and(|v| v != "none") || (self.vcodec.is_none() && self.height.is_some())
+    }
+    fn has_audio(&self) -> bool {
+        self.acodec.as_deref().is_some_and(|a| a != "none")
+    }
+    fn size(&self) -> Option<u64> {
+        self.filesize.or(self.filesize_approx).map(|v| v as u64)
+    }
+    fn usable(&self) -> bool {
+        // Hikâye panoları (mhtml) ve önizleme resimleri video değildir.
+        !self.drm() && self.ext.as_deref() != Some("mhtml") && self.protocol.as_deref() != Some("mhtml")
+    }
+}
+
+/// yt-dlp'nin -J çıktısından kalite seçeneklerini üretir.
+pub fn parse_info(json: &str, page_url: &str) -> Result<SiteInfo> {
+    let raw: RawInfo = serde_json::from_str(json).map_err(|e| NexusError::Other(format!("Video bilgisi okunamadı: {e}")))?;
+    if raw.kind.as_deref() == Some("playlist") {
+        return Err(NexusError::Other("Bu bir oynatma listesi. Şimdilik tek tek videolar indirilebiliyor; listedeki bir videoyu açıp indirin.".into()));
+    }
+    if raw.is_live == Some(true) || raw.live_status.as_deref() == Some("is_live") {
+        return Err(NexusError::Other("Canlı yayınlar indirilemez; yayın bittikten sonra kaydı indirebilirsiniz.".into()));
+    }
+    if raw.live_status.as_deref() == Some("is_upcoming") {
+        return Err(NexusError::Other("Bu yayın henüz başlamadı.".into()));
+    }
+    let all = raw.formats.clone();
+    let formats: Vec<RawFormat> = all.iter().filter(|f| f.usable()).cloned().collect();
+    if formats.is_empty() {
+        if all.iter().any(RawFormat::drm) {
+            return Err(NexusError::Other("Bu içerik DRM ile korunuyor; Nexus DRM'li içerik indirmez.".into()));
+        }
+        // Bazı siteler biçim listesi vermez, yalnızca tek bir adres döner.
+    }
+    let best_audio = formats
+        .iter()
+        .filter(|f| f.has_audio() && !f.has_video())
+        .max_by(|a, b| {
+            let pref = |f: &RawFormat| (f.ext.as_deref() == Some("m4a")) as u8;
+            pref(a).cmp(&pref(b)).then(a.tbr.unwrap_or(0.0).total_cmp(&b.tbr.unwrap_or(0.0)))
+        });
+    let mut by_height: BTreeMap<u32, &RawFormat> = BTreeMap::new();
+    for f in formats.iter().filter(|f| f.has_video()) {
+        let Some(h) = f.height.filter(|h| *h > 0) else { continue };
+        let better = match by_height.get(&h) {
+            None => true,
+            Some(cur) => {
+                let pref = |f: &RawFormat| (f.ext.as_deref() == Some("mp4")) as u8;
+                (pref(f), f.tbr.unwrap_or(0.0)) > (pref(cur), cur.tbr.unwrap_or(0.0))
+            }
+        };
+        if better {
+            by_height.insert(h, f);
+        }
+    }
+    let mut qualities = Vec::new();
+    for (h, f) in by_height.iter().rev() {
+        let audio = if f.has_audio() { Some(0) } else { best_audio.map(|a| a.size().unwrap_or(0)) };
+        let size = f.size().map(|v| v + audio.unwrap_or(0));
+        let label = match h {
+            2160.. => format!("{h}p (4K)"),
+            1440..=2159 => format!("{h}p (2K)"),
+            1080..=1439 => format!("{h}p (Full HD)"),
+            720..=1079 => format!("{h}p (HD)"),
+            _ => format!("{h}p"),
+        };
+        qualities.push(SiteQuality { id: h.to_string(), label, height: Some(*h), size, ext: "mp4".into() });
+    }
+    if qualities.is_empty() {
+        qualities.push(SiteQuality { id: "best".into(), label: "En iyi kalite".into(), height: None, size: None, ext: "mp4".into() });
+    }
+    if let Some(a) = best_audio {
+        let ext = a.ext.clone().unwrap_or_else(|| "m4a".into());
+        qualities.push(SiteQuality { id: "audio".into(), label: format!("Yalnızca ses ({ext})"), height: None, size: a.size(), ext });
+    }
+    let title = raw.title.unwrap_or_else(|| "video".into());
+    Ok(SiteInfo {
+        file_stem: stem_for(&title),
+        title,
+        site: raw.extractor_key.unwrap_or_else(|| "Site".into()),
+        page_url: raw.webpage_url.unwrap_or_else(|| page_url.to_string()),
+        duration: raw.duration,
+        thumbnail: raw.thumbnail,
+        uploader: raw.uploader,
+        qualities,
+    })
+}
+
+fn stem_for(title: &str) -> String {
+    let s = super::probe::sanitize_filename(title);
+    let s: String = s.chars().take(150).collect();
+    let s = s.trim().trim_end_matches('.').to_string();
+    if s.is_empty() { "video".into() } else { s }
+}
+
+/// yt-dlp biçim seçimi argümanları.
+pub fn format_args(quality: &str) -> Vec<String> {
+    let v = |s: &str| s.to_string();
+    match quality {
+        "audio" => vec![v("-f"), v("ba[ext=m4a]/ba/b")],
+        "best" => vec![v("-f"), v("bv*+ba/b"), v("-S"), v("res,ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
+        h => vec![v("-f"), v("bv*+ba/b"), v("-S"), format!("res:{h},ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
+    }
+}
+
+fn common_args(t: &Resolved, proxy: Option<&str>) -> Vec<String> {
+    let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--no-color", "--ignore-config", "--no-mtime"].iter().map(|s| s.to_string()).collect();
+    if let Some(d) = &t.ffmpeg_dir {
+        a.push("--ffmpeg-location".into());
+        a.push(d.display().to_string());
+    }
+    if let Some(js) = &t.js {
+        a.push("--js-runtimes".into());
+        a.push(js.arg());
+    }
+    if let Some(p) = proxy {
+        a.push("--proxy".into());
+        a.push(p.into());
+    }
+    a
+}
+
+/// yt-dlp hata metnini kullanıcıya anlaşılır Türkçe iletiye çevirir.
+pub fn explain_error(stderr: &str) -> String {
+    let line = stderr
+        .lines()
+        .rev()
+        .find(|l| l.contains("ERROR:"))
+        .map(|l| l.split_once("ERROR:").map(|(_, r)| r.trim()).unwrap_or(l).to_string())
+        .unwrap_or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("bilinmeyen hata").trim().to_string());
+    let low = line.to_ascii_lowercase();
+    let hint = if low.contains("drm") {
+        "Bu içerik DRM ile korunuyor; Nexus DRM'li içerik indirmez."
+    } else if low.contains("sign in to confirm your age") || low.contains("age-restricted") {
+        "Video yaş sınırlı; oturum gerektirdiği için indirilemedi."
+    } else if low.contains("members-only") || low.contains("join this channel") || low.contains("premium") {
+        "Bu video üyelere/abonelere özel; indirilemedi."
+    } else if low.contains("private video") {
+        "Video gizli; indirilemedi."
+    } else if low.contains("unsupported url") {
+        "Bu sayfada desteklenen bir video bulunamadı."
+    } else if low.contains("not available") || low.contains("unavailable") {
+        "Video bu bölgede veya artık mevcut değil."
+    } else if low.contains("sign in to confirm") || low.contains("bot") {
+        "Site, otomatik erişimi doğrulama istedi. Bir süre sonra tekrar deneyin ya da yt-dlp'yi güncelleyin."
+    } else if low.contains("http error 429") {
+        "Site çok fazla istek aldığını bildirdi (429). Biraz sonra tekrar deneyin."
+    } else {
+        "Video alınamadı. Site değişmiş olabilir; Ayarlar > Video siteleri'nden yt-dlp'yi güncellemeyi deneyin."
+    };
+    format!("{hint} (Ayrıntı: {})", line.chars().take(300).collect::<String>())
+}
+
+/// Sayfadaki videonun bilgilerini ve kalite seçeneklerini alır.
+pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>) -> Result<SiteInfo> {
+    let mut args = common_args(t, proxy);
+    args.extend(["-J".to_string(), "--".to_string(), url.to_string()]);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(120), command(&t.ytdlp).args(&args).output())
+        .await
+        .map_err(|_| NexusError::Other("Video bilgisi 2 dakikada alınamadı.".into()))??;
+    if !out.status.success() {
+        return Err(NexusError::Other(explain_error(&String::from_utf8_lossy(&out.stderr))));
+    }
+    parse_info(&String::from_utf8_lossy(&out.stdout), url)
+}
+
+/// İlerleme satırı: `NXP|durum|indirilen|toplam|tahmini_toplam|biçim`
+const PROGRESS_TEMPLATE: &str =
+    "download:NXP|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(info.format_id)s";
+const FILE_PRINT: &str = "after_move:NXF|%(filepath)s";
+
+#[derive(Debug, PartialEq)]
+pub enum Line {
+    Progress { status: String, downloaded: u64, total: Option<u64>, format: String },
+    File(PathBuf),
+    Other,
+}
+
+pub fn parse_line(l: &str) -> Line {
+    let l = l.trim_end_matches(['\r', '\n']);
+    if let Some(rest) = l.strip_prefix("NXF|") {
+        return Line::File(PathBuf::from(rest.trim()));
+    }
+    if let Some(rest) = l.strip_prefix("NXP|") {
+        let p: Vec<&str> = rest.split('|').collect();
+        if p.len() >= 5 {
+            let num = |s: &str| s.trim().parse::<f64>().ok().map(|v| v as u64);
+            return Line::Progress {
+                status: p[0].to_string(),
+                downloaded: num(p[1]).unwrap_or(0),
+                total: num(p[2]).or_else(|| num(p[3])),
+                format: p.get(4).unwrap_or(&"").to_string(),
+            };
+        }
+    }
+    Line::Other
+}
+
+pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<String>) -> Result<Outcome> {
+    let mut d = ctx.db.get_download(&id)?;
+    let quality = quality_of(&d.media_kind).unwrap_or("best").to_string();
+    ctx.db.set_status(&id, DownloadStatus::Downloading, None)?;
+    d.status = DownloadStatus::Downloading;
+    d.resumable = true;
+    (ctx.on_started)();
+
+    let work = ctx.cfg.temp_dir.join(format!("{id}.site"));
+    tokio::fs::create_dir_all(&work).await?;
+    let mut args = common_args(&tools, proxy.as_deref());
+    args.extend(format_args(&quality));
+    args.extend(
+        [
+            "--newline", "--progress", "--progress-template", PROGRESS_TEMPLATE, "--print", FILE_PRINT, "--continue",
+            "--no-overwrites", "-o",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    args.push(work.join("v.%(ext)s").display().to_string());
+    // Parçalı (HLS/DASH) biçimlerde eşzamanlı parça sayısı.
+    args.push("-N".into());
+    args.push(d.connections.clamp(1, 16).to_string());
+    let limit = ctx.limiters.iter().map(|l| l.limit()).filter(|v| *v > 0).min();
+    if let Some(l) = limit {
+        args.push("-r".into());
+        args.push(l.to_string());
+    }
+    args.push("--".into());
+    args.push(d.url.clone());
+
+    let mut child = command(&tools.ytdlp)
+        .args(&args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| NexusError::Other(format!("yt-dlp başlatılamadı: {e}")))?;
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let err_task = tokio::spawn(async move {
+        let mut s = String::new();
+        let mut r = BufReader::new(stderr).lines();
+        while let Ok(Some(l)) = r.next_line().await {
+            if s.len() < 64 * 1024 {
+                s.push_str(&l);
+                s.push('\n');
+            }
+        }
+        s
+    });
+
+    let seg = Arc::new(SegState::new_open(0, d.downloaded));
+    *ctx.progress.segments.lock().unwrap() = vec![seg.clone()];
+    if let Some(t) = d.total_size {
+        ctx.progress.total.store(t, Ordering::Release);
+    }
+    let mut per_format: HashMap<String, (u64, u64)> = HashMap::new();
+    let mut out_file: Option<PathBuf> = None;
+    let mut lines = BufReader::new(stdout).lines();
+    let cancelled = loop {
+        tokio::select! {
+            _ = ctx.cancel.cancelled() => break true,
+            l = lines.next_line() => match l {
+                Ok(Some(l)) => match parse_line(&l) {
+                    Line::Progress { status, downloaded, total, format } => {
+                        let e = per_format.entry(format).or_insert((0, 0));
+                        e.0 = downloaded;
+                        if let Some(t) = total { e.1 = t.max(downloaded); }
+                        if status == "finished" { e.1 = e.1.max(e.0); }
+                        let got: u64 = per_format.values().map(|v| v.0).sum();
+                        let tot: u64 = per_format.values().map(|v| v.1).sum();
+                        seg.downloaded.store(got, Ordering::Release);
+                        let known = d.total_size.unwrap_or(0);
+                        ctx.progress.total.store(tot.max(known).max(got), Ordering::Release);
+                    }
+                    Line::File(p) => out_file = Some(p),
+                    Line::Other => {}
+                },
+                _ => break false,
+            }
+        }
+    };
+    if cancelled {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        let _ = err_task.await;
+        let got = seg.downloaded.load(Ordering::Acquire);
+        ctx.db.set_progress(&id, got)?;
+        let reason = if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause };
+        if reason == StopReason::Cancel {
+            let _ = tokio::fs::remove_dir_all(&work).await;
+        }
+        return Ok(Outcome::Stopped(reason));
+    }
+    let status = child.wait().await?;
+    let stderr = err_task.await.unwrap_or_default();
+    if !status.success() {
+        ctx.db.set_progress(&id, seg.downloaded.load(Ordering::Acquire))?;
+        return Err(NexusError::Other(explain_error(&stderr)));
+    }
+
+    ctx.progress.phase.store(2, Ordering::Release);
+    let produced = match out_file.filter(|p| p.is_file()) {
+        Some(p) => p,
+        None => largest_file(&work).ok_or_else(|| NexusError::Other("yt-dlp bitti ama çıktı dosyası bulunamadı.".into()))?,
+    };
+    let ext = produced.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "mp4".into());
+    let stem = d.file_name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| d.file_name.clone());
+    d.file_name = format!("{stem}.{ext}");
+    let target = super::job::resolve_target(Path::new(&d.save_dir), &d.file_name, &ctx.cfg.overwrite_policy)?;
+    tokio::fs::create_dir_all(&d.save_dir).await?;
+    if tokio::fs::rename(&produced, &target).await.is_err() {
+        tokio::fs::copy(&produced, &target).await?;
+        tokio::fs::remove_file(&produced).await?;
+    }
+    let _ = tokio::fs::remove_dir_all(&work).await;
+    let size = tokio::fs::metadata(&target).await?.len();
+    d.file_name = target.file_name().unwrap().to_string_lossy().into_owned();
+    d.total_size = Some(size);
+    d.downloaded = size;
+    d.status = DownloadStatus::Completed;
+    d.completed_at = Some(chrono::Utc::now());
+    if ctx.cfg.verify_sha256 {
+        d.sha256 = super::job::sha256_file(&target, &ctx.cancel).await.ok();
+    }
+    ctx.db.update_download(&d)?;
+    ctx.db.add_history(&id, "completed", Some(&target.display().to_string()), size)?;
+    Ok(Outcome::Completed(d))
+}
+
+fn largest_file(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && !p.extension().is_some_and(|e| e == "part" || e == "ytdl"))
+        .max_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds() {
+        assert_eq!(kind_for("720"), "site:720");
+        assert_eq!(kind_for("audio"), "site:audio");
+        assert_eq!(kind_for("x; rm"), "site:best");
+        assert_eq!(quality_of("site:1080"), Some("1080"));
+        assert_eq!(quality_of("site"), Some("best"));
+        assert_eq!(quality_of("hls"), None);
+    }
+
+    #[test]
+    fn progress_lines() {
+        assert_eq!(
+            parse_line("NXP|downloading|1024|NA|4096.5|137"),
+            Line::Progress { status: "downloading".into(), downloaded: 1024, total: Some(4096), format: "137".into() }
+        );
+        assert_eq!(parse_line("NXF|/tmp/x/v.mp4"), Line::File(PathBuf::from("/tmp/x/v.mp4")));
+        assert_eq!(parse_line("[youtube] abc: Downloading webpage"), Line::Other);
+    }
+
+    #[test]
+    fn builds_qualities_and_rejects_drm() {
+        let j = r#"{"title":"Deneme: Video/Başlık","extractor_key":"Youtube","webpage_url":"https://www.youtube.com/watch?v=x","duration":10,
+          "formats":[
+            {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","filesize":1000,"tbr":128},
+            {"format_id":"251","ext":"webm","vcodec":"none","acodec":"opus","filesize":900,"tbr":140},
+            {"format_id":"137","ext":"mp4","height":1080,"vcodec":"avc1","acodec":"none","filesize":50000,"tbr":4000},
+            {"format_id":"248","ext":"webm","height":1080,"vcodec":"vp9","acodec":"none","filesize":40000,"tbr":3000},
+            {"format_id":"22","ext":"mp4","height":720,"vcodec":"avc1","acodec":"mp4a","filesize":20000,"tbr":1500},
+            {"format_id":"sb0","ext":"mhtml","protocol":"mhtml","vcodec":"none","acodec":"none"}
+          ]}"#;
+        let i = parse_info(j, "https://youtu.be/x").unwrap();
+        assert_eq!(i.qualities.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(), ["1080", "720", "audio"]);
+        assert_eq!(i.qualities[0].size, Some(51000), "1080p = mp4 görüntü + m4a ses");
+        assert_eq!(i.qualities[1].size, Some(20000), "720p içinde ses var");
+        assert_eq!(i.qualities[2].ext, "m4a");
+        assert!(!i.file_stem.contains('/') && !i.file_stem.contains(':'));
+
+        let drm = r#"{"title":"Film","formats":[{"format_id":"a","ext":"mp4","height":1080,"vcodec":"avc1","acodec":"none","has_drm":true}]}"#;
+        assert!(parse_info(drm, "u").unwrap_err().to_string().contains("DRM"));
+        let live = r#"{"title":"Canlı","is_live":true,"formats":[]}"#;
+        assert!(parse_info(live, "u").is_err());
+    }
+
+    #[test]
+    fn explains_errors() {
+        assert!(explain_error("ERROR: [youtube] x: Private video. Sign in if you've been granted access").contains("gizli"));
+        assert!(explain_error("ERROR: [generic] Unsupported URL: https://x").contains("desteklenen"));
+        assert!(explain_error("ERROR: This video is DRM protected").contains("DRM"));
+    }
+}

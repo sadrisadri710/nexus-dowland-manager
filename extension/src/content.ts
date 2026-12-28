@@ -2,7 +2,7 @@
 // Arayüz Shadow DOM içinde olduğu için sayfanın stilleri ile çakışmaz.
 
 import type { MediaItem } from "./storage.ts";
-import { formatBytes } from "./rules.ts";
+import { formatBytes, isVideoSite, isYouTubeVideoPage } from "./rules.ts";
 
 const seen = new Set<string>();
 
@@ -53,6 +53,7 @@ const CSS_TEXT = `
 .go { border: 0; border-radius: 8px; padding: 6px 10px; font-weight: 700; cursor: pointer;
   background: linear-gradient(135deg, #22D3C5, #8B5CF6); color: #061021; }
 .go[disabled] { opacity: .45; cursor: not-allowed; }
+.site { right: auto; left: 20px; }
 .err { color: #ef4444; font-size: 12px; padding: 4px 6px; }
 select { background: #14254b; color: #e6ecf8; border: 1px solid #1a2b52; border-radius: 6px; margin-right: 6px; }
 `;
@@ -114,26 +115,72 @@ function togglePanel() {
   } else panel?.remove();
 }
 
-async function showButton(count: number) {
+async function buttonsAllowed(): Promise<boolean> {
   const { settings } = (await chrome.storage.sync.get("settings")) as { settings?: { showVideoButton?: boolean; videoDetection?: boolean } };
-  if (settings && (settings.showVideoButton === false || settings.videoDetection === false)) return;
-  if (!host) {
-    host = document.createElement("div");
-    host.id = "nexus-dm-root";
-    root = host.attachShadow({ mode: "closed" });
-    const style = document.createElement("style");
-    style.textContent = CSS_TEXT;
-    const btn = document.createElement("div");
-    btn.className = "btn";
+  return !(settings && (settings.showVideoButton === false || settings.videoDetection === false));
+}
+
+function ensureHost() {
+  if (host) return;
+  host = document.createElement("div");
+  host.id = "nexus-dm-root";
+  root = host.attachShadow({ mode: "closed" });
+  const style = document.createElement("style");
+  style.textContent = CSS_TEXT;
+  root.append(style);
+  document.documentElement.append(host);
+}
+
+async function showButton(count: number) {
+  if (!(await buttonsAllowed())) return;
+  ensureHost();
+  let btn = root.querySelector<HTMLDivElement>(".btn.media");
+  if (!btn) {
+    btn = document.createElement("div");
+    btn.className = "btn media";
     btn.title = "Algılanan medyayı indir";
     btn.innerHTML = `<span class="ic">${ICON}</span><span>İndir</span><span class="cnt"></span>`;
     btn.addEventListener("click", togglePanel);
-    root.append(style, btn);
-    document.documentElement.append(host);
+    root.append(btn);
   }
   root.querySelector(".cnt")!.textContent = String(count);
   if (panelOpen) renderPanel();
 }
+
+// ---------- video siteleri (YouTube vb.): sayfadaki videoyu uygulamaya gönder ----------
+
+function onVideoSitePage(): boolean {
+  const u = location.href;
+  if (isYouTubeVideoPage(u)) return true;
+  if (/(^|\.)youtube\.com$/i.test(location.hostname)) return false; // ana sayfa, arama…
+  return isVideoSite(u) && !!document.querySelector("video");
+}
+
+async function updateSiteButton() {
+  const want = onVideoSitePage() && (await buttonsAllowed());
+  const cur = host ? root.querySelector<HTMLDivElement>(".btn.site") : null;
+  if (!want) { cur?.remove(); return; }
+  if (cur) return;
+  ensureHost();
+  const btn = document.createElement("div");
+  btn.className = "btn site";
+  btn.title = "Bu sayfadaki videoyu kalite seçerek indir";
+  btn.innerHTML = `<span class="ic">${ICON}</span><span class="lbl">Bu videoyu indir</span>`;
+  btn.addEventListener("click", async () => {
+    const lbl = btn.querySelector(".lbl")!;
+    lbl.textContent = "Gönderiliyor…";
+    const r = await chrome.runtime.sendMessage({ type: "download-page", url: location.href, title: document.title }).catch((e) => ({ ok: false, error: String(e) }));
+    lbl.textContent = r?.ok ? "Nexus'ta açıldı ✓" : `Hata: ${r?.error ?? "bilinmiyor"}`;
+    setTimeout(() => { lbl.textContent = "Bu videoyu indir"; }, 3000);
+  });
+  root.append(btn);
+}
+
+// Tek sayfa uygulamalarında (YouTube) adres yeniden yüklenmeden değişir.
+let lastHref = location.href;
+setInterval(() => { if (location.href !== lastHref) { lastHref = location.href; updateSiteButton(); } }, 1000);
+document.addEventListener("yt-navigate-finish", () => updateSiteButton());
+updateSiteButton();
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type === "media-updated" && msg.count > 0) showButton(msg.count);
@@ -141,7 +188,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 scan();
 let scanTimer: ReturnType<typeof setTimeout> | undefined;
-new MutationObserver(() => { clearTimeout(scanTimer); scanTimer = setTimeout(scan, 500); }).observe(document.documentElement, { childList: true, subtree: true });
+new MutationObserver(() => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { scan(); updateSiteButton(); }, 500); }).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener("loadedmetadata", scan, true);
 // Alt + tıklama: bu bağlantıyı yakalama, Chrome indirsin.
 document.addEventListener("click", (e) => {

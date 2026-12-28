@@ -50,6 +50,17 @@ jobs:
           cargo build --release -p nexus-host
           mkdir -p apps/desktop/src-tauri/binaries
           cp target/release/nexus-host.exe apps/desktop/src-tauri/binaries/nexus-host-x86_64-pc-windows-msvc.exe
+      - name: Testler için yt-dlp (SHA-256 doğrulamalı)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/yt"
+          curl -sSfL -o "$RUNNER_TEMP/yt/yt-dlp.exe" https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          curl -sSfL -o "$RUNNER_TEMP/yt/SUMS" https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
+          want=$(grep ' yt-dlp.exe$' "$RUNNER_TEMP/yt/SUMS" | cut -d' ' -f1)
+          got=$(sha256sum "$RUNNER_TEMP/yt/yt-dlp.exe" | cut -d' ' -f1)
+          test "$want" = "$got"
+          echo "NEXUS_TEST_YTDLP=$RUNNER_TEMP/yt/yt-dlp.exe" >> "$GITHUB_ENV"
+          ffmpeg -version | head -1 || echo "ffmpeg yok: video sitesi testleri atlanacak"
       - name: Rust testleri
         run: cargo test --workspace
       - name: Arayüz bağımlılıkları

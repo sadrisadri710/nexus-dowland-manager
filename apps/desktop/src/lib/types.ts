@@ -37,6 +37,7 @@ export interface Settings {
     launchOnStartup: boolean; runInTray: boolean; closeToTray: boolean; language: string;
     theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean; checkUpdates: boolean; includePrerelease: boolean;
   };
+  videoSites: { enabled: boolean; autoInstall: boolean; autoUpdate: boolean; ffmpegDir: string; defaultQuality: string; };
   connection: {
     defaultConnections: number; maxConcurrentDownloads: number; timeoutSecs: number;
     maxRetries: number; retryDelaySecs: number; userAgent: string;
@@ -68,7 +69,12 @@ export interface ProbeResult {
 export interface NewDownload {
   url: string; fileName?: string | null; saveDir?: string | null; connections?: number | null;
   queueId?: string | null; referrer?: string | null; expectedSha256?: string | null; startPaused?: boolean; source?: string;
+  /** "site:<kalite>" — video sitesi (yt-dlp) */
+  mediaKind?: string | null;
 }
+export interface SiteQuality { id: string; label: string; height: number | null; size: number | null; ext: string; }
+export interface SiteInfo { title: string; site: string; pageUrl: string; duration: number | null; thumbnail: string | null; uploader: string | null; qualities: SiteQuality[]; fileStem: string; }
+export interface ToolStatus { toolsDir: string; ytdlp: string | null; ytdlpVersion: string | null; ffmpeg: string | null; jsRuntime: string | null; busy: string | null; canInstall: boolean; }
 export interface DownloadDetail {
   download: Download; segments: Segment[]; history: HistoryEvent[]; errors: ErrorLog[]; live: LiveProgress | null; fullPath: string;
 }

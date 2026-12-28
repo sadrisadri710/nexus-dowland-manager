@@ -2,7 +2,7 @@
 
 import { NativeClient } from "./native.ts";
 import type { AddRequest, HostResponse, StatusResponse } from "./protocol.ts";
-import { extensionOf, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
+import { extensionOf, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
 import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
 
 declare const __PRODUCT__: string;
@@ -100,6 +100,7 @@ const MENU = {
   copy: "nexus-copy",
   selection: "nexus-selection",
   media: "nexus-media",
+  page: "nexus-page-video",
 } as const;
 
 function buildMenus() {
@@ -111,6 +112,7 @@ function buildMenus() {
     chrome.contextMenus.create({ id: MENU.copy, title: "Bağlantı adresini kopyala", contexts: ["link"] });
     chrome.contextMenus.create({ id: MENU.selection, title: "Seçili metni URL olarak indir", contexts: ["selection"] });
     chrome.contextMenus.create({ id: MENU.media, title: `Medyayı ${__PRODUCT__} ile indir`, contexts: ["video", "audio", "image"] });
+    chrome.contextMenus.create({ id: MENU.page, title: `Bu sayfadaki videoyu ${__PRODUCT__} ile indir`, contexts: ["page", "video", "audio"] });
   });
 }
 chrome.runtime.onInstalled.addListener(buildMenus);
@@ -119,6 +121,17 @@ chrome.runtime.onStartup.addListener(buildMenus);
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const referrer = info.pageUrl ?? tab?.url ?? null;
   let raw: string | undefined;
+  if (info.menuItemId === MENU.page) {
+    const page = validUrl(info.pageUrl ?? tab?.url ?? "")?.href;
+    if (!page) { notify(__PRODUCT__, "Bu sayfanın adresi indirilemez."); return; }
+    await sendPage(page, tab?.title);
+    return;
+  }
+  // Video sitelerinde oynatıcıya sağ tıklamak: parçayı değil sayfadaki videoyu indir.
+  if (info.menuItemId === MENU.media && isVideoSite(info.pageUrl) && (!info.srcUrl || !/^https?:/i.test(info.srcUrl) || isStreamFragmentHost(info.srcUrl))) {
+    await sendPage(info.pageUrl!, tab?.title);
+    return;
+  }
   if (info.menuItemId === MENU.selection) {
     const u = urlFromSelection(info.selectionText ?? "");
     if (!u) { notify(__PRODUCT__, "Seçili metin geçerli bir indirme adresi değil."); return; }
@@ -181,12 +194,24 @@ async function recordMedia(tabId: number, item: MediaItem) {
   chrome.tabs.sendMessage(tabId, { type: "media-updated", count: list.length }).catch(() => {});
 }
 
+/** Sayfadaki videoyu (YouTube vb.) uygulamaya gönderir; uygulama kalite sorar. */
+async function sendPage(pageUrl: string, title?: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const r = await sendToApp({ url: pageUrl, fileName: null, referrer: null, source: "video", interactive: true, mediaKind: "site" });
+    if (r.type === "error") throw new Error(r.message);
+    return { ok: true };
+  } catch (e) {
+    notify(__PRODUCT__, (e as Error).message || `${title ?? "Video"} gönderilemedi.`);
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
 chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     if (d.tabId < 0 || d.statusCode >= 400) return;
     const h = (n: string) => d.responseHeaders?.find((x) => x.name.toLowerCase() === n)?.value;
     const kind = mediaKindFrom(h("content-type"), d.url);
-    if (!kind || !validUrl(d.url)) return;
+    if (!kind || !validUrl(d.url) || isStreamFragmentHost(d.url)) return;
     // Parçalı oynatıcıların Range istekleri de buraya düşer; toplam boyutu Content-Range'den al.
     const cr = h("content-range");
     const size = cr ? Number(cr.split("/")[1]) || null : Number(h("content-length")) || null;
@@ -212,7 +237,8 @@ export type BgMessage =
   | { type: "page-media"; items: { url: string; title?: string; resolution?: string; mime?: string }[] }
   | { type: "confirm-choice"; id: number; choice: "nexus" | "chrome" }
   | { type: "reconnect" }
-  | { type: "bypass-next"; url: string };
+  | { type: "bypass-next"; url: string }
+  | { type: "download-page"; url: string; title?: string };
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
   (async () => {
@@ -263,6 +289,11 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
           });
           return r.type === "error" ? { ok: false, error: r.message } : { ok: true };
         } catch (e) { return { ok: false, error: (e as Error).message }; }
+      }
+      case "download-page": {
+        const page = validUrl(msg.url)?.href;
+        if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
+        return sendPage(page, msg.title);
       }
       case "confirm-choice":
         confirmations.get(msg.id)?.(msg.choice);

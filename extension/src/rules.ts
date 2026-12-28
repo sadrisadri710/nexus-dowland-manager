@@ -98,6 +98,43 @@ export function shouldCapture(s: ExtSettings, d: CaptureInput): CaptureDecision 
 
 export type MediaKind = "file" | "hls" | "dash";
 
+// ---------- video siteleri (uygulamada yt-dlp ile çözülür) ----------
+
+const VIDEO_SITES = ["youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com", "dailymotion.com", "dai.ly", "x.com", "twitter.com",
+  "instagram.com", "tiktok.com", "facebook.com", "fb.watch", "twitch.tv", "soundcloud.com", "reddit.com", "bilibili.com", "rumble.com",
+  "streamable.com", "kick.com", "vk.com", "ok.ru", "bandcamp.com", "mixcloud.com", "ted.com", "nicovideo.jp", "pinterest.com"];
+
+function hostIn(url: string | undefined | null, list: string[]): boolean {
+  if (!url) return false;
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return list.some((d) => h === d || h.endsWith("." + d));
+  } catch { return false; }
+}
+
+/** Bilinen bir video sitesi mi? (Sayfa adresi uygulamaya "site" olarak gönderilir.) */
+export function isVideoSite(url: string | undefined | null): boolean {
+  return hostIn(url, VIDEO_SITES);
+}
+
+/** YouTube'un tek bir videoyu oynatan sayfası mı? (ana sayfa, arama vb. değil) */
+export function isYouTubeVideoPage(url: string | undefined | null): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    if (h === "youtu.be") return u.pathname.length > 1;
+    if (!hostIn(url, ["youtube.com", "youtube-nocookie.com"])) return false;
+    return (u.pathname === "/watch" && u.searchParams.has("v")) || /^\/(shorts|embed|live)\/[^/]+/.test(u.pathname);
+  } catch { return false; }
+}
+
+/** Video sitelerinin oynatıcı parçaları (ör. googlevideo videoplayback): tek başına
+ *  oynatılamayan, süreli adresler. Algılanan medya listesine eklenmez; onun yerine sayfa indirilir. */
+export function isStreamFragmentHost(url: string | undefined | null): boolean {
+  return hostIn(url, ["googlevideo.com"]);
+}
+
 export function mediaKindFrom(contentType: string | undefined, url: string): MediaKind | null {
   const ct = (contentType ?? "").split(";")[0].trim().toLowerCase();
   const ext = extensionOf(url);

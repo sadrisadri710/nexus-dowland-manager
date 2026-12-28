@@ -36,6 +36,22 @@ Uzantı, sayfadaki MP4/WebM/OGG videolarını ve şifresiz HLS (`.m3u8`) akışl
 
 **DASH (`.mpd`):** En yüksek kalitedeki görüntü ve ses izleri indirilir. İkisi de MP4 ise tek bir `.mp4` dosyasında birleştirilir; WebM akışlarında ses, `<ad> (ses).webm` adıyla ayrı bir dosyaya yazılır (birleştirme için harici bir araç gerekmez, ancak WebM birleştirme henüz yok).
 
+## YouTube ve video siteleri
+Nexus; YouTube (normal videolar, Shorts) başta olmak üzere Vimeo, Dailymotion, X/Twitter, Instagram, TikTok, Facebook, Twitch kayıtları, SoundCloud ve [yt-dlp](https://github.com/yt-dlp/yt-dlp)'nin desteklediği 1.000'den fazla siteden video indirir.
+
+- **Tarayıcıdan:** Video sayfasında sol altta çıkan **Bu videoyu indir** düğmesine basın ya da sayfaya sağ tıklayıp *Bu sayfadaki videoyu Nexus ile indir*'i seçin. Nexus kalite listesini (ör. 2160p, 1080p, 720p, yalnızca ses) gösterir.
+- **Uygulamadan:** **Yeni indirme**'ye video sayfasının adresini yapıştırın. Bilinen sitelerde kalite listesi kendiliğinden gelir; diğer sayfalarda *Sayfadaki videoyu bul* düğmesine basın.
+- Görüntü ve ses ayrı geldiğinde ffmpeg ile tek dosyada (MP4, uyumsuzsa MKV) birleştirilir. Duraklatma ve kaldığı yerden devam desteklenir.
+
+**Gerekli araçlar:** yt-dlp, ffmpeg ve YouTube'un sınamaları için bir JavaScript çalıştırıcısı (Deno ya da Node.js 22+). İlk video indirmesinde eksik olanlar resmî GitHub sürümlerinden indirilir (yt-dlp ~22 MB, ffmpeg ~200 MB, Deno ~110 MB açılmış hâlde) ve yayıncının SHA-256 özetiyle doğrulanır. Bilgisayarda ffmpeg veya Node.js 22+ zaten varsa (PATH'te ya da **Ayarlar > Video siteleri**'nde seçilen klasörde) onlar kullanılır, indirilmez. yt-dlp haftada bir kendiliğinden güncellenir; bir site çalışmayı bırakırsa **yt-dlp'yi şimdi güncelle** düğmesini deneyin.
+
+**Sınırlar:**
+- DRM korumalı içerik (Netflix, Disney+, satın alınmış/kiralanmış filmler) indirilmez; Nexus bunu açıkça bildirir.
+- Canlı yayınlar indirilmez; yayın bittikten sonra kayıt indirilebilir. Oynatma listeleri şimdilik tek tek videolar olarak indirilir.
+- Tarayıcı çerezleri video sitelerine verilmez; bu yüzden yaş sınırlı, üyelere özel veya gizli videolar indirilemez.
+- Hız sınırı indirme başlarken uygulanır; indirme sürerken değiştirilen sınır, duraklatıp sürdürünce geçerli olur.
+- Sitelerin kullanım şartlarına uymak kullanıcının sorumluluğundadır.
+
 ## Ayarlar
 | Bölüm | İçerik |
 |---|---|
@@ -45,6 +61,7 @@ Uzantı, sayfadaki MP4/WebM/OGG videolarını ve şifresiz HLS (`.m3u8`) akışl
 | Hız | Genel sınır, alternatif profil ve saatleri |
 | Dosya türleri | Kategoriler, klasör eşleştirmeleri, uzantılar |
 | Tarayıcı | Yakalanacak/hariç uzantılar, site kuralları, bağlı tarayıcılar |
+| Video siteleri | Açma/kapama, varsayılan kalite, ffmpeg klasörü, araçların durumu, kurma ve güncelleme |
 | Proxy | Sistem, yok, HTTP, HTTPS veya SOCKS5; kullanıcı adı/parola; bağlantı testi |
 | Hakkında | Sürüm, veri klasörü, yedekleme ve geri yükleme, güncelleme denetimi |
 
@@ -52,7 +69,7 @@ Uzantı, sayfadaki MP4/WebM/OGG videolarını ve şifresiz HLS (`.m3u8`) akışl
 Uzantı simgesine sağ tıklayıp **Seçenekler**'i açın. Bu sayfada şunlar ayarlanır: indirme yakalamayı açma/kapama, video algılama ve düğmesi, yakalanacak dosya türleri, en küçük dosya boyutu, hariç tutulan ve yakalamanın zorunlu olduğu siteler, indirmeden önce onay ve bildirimler. Kısa süreliğine yakalamayı atlamak için tıklarken **Alt** tuşunu basılı tutun.
 
 ## Sağ tık menüsü
-Bir bağlantıya sağ tıklayınca şu seçenekler çıkar: *Nexus ile indir*, *Bağlantıyı hemen indir*, *Kuyruğa ekle*, *Daha sonra indir* ve *Adresi kopyala*. Seçili bir metin üzerinde *Seçili metni URL olarak indir* çıkar; metin geçerli bir http/https adresi değilse reddedilir. Video, ses ve resim üzerinde *Medyayı indir* seçeneği çıkar.
+Bir bağlantıya sağ tıklayınca şu seçenekler çıkar: *Nexus ile indir*, *Bağlantıyı hemen indir*, *Kuyruğa ekle*, *Daha sonra indir* ve *Adresi kopyala*. Seçili bir metin üzerinde *Seçili metni URL olarak indir* çıkar; metin geçerli bir http/https adresi değilse reddedilir. Video, ses ve resim üzerinde *Medyayı indir* seçeneği çıkar. Her sayfada *Bu sayfadaki videoyu Nexus ile indir* seçeneği vardır (YouTube gibi siteler için).
 
 ## Hata mesajları
 Hatalar Türkçe gösterilir, **Geçmiş** sayfasında saklanır ve istenirse bildirim olarak da gelir. Ağ kopmaları ve sunucunun bağlantı sınırlaması (HTTP 429/503) gibi geçici hatalarda Nexus belirlenen aralıklarla kendisi yeniden dener. Kalıcı hatalarda (404, erişim reddi, disk dolu) indirme **Hata** durumunda durur ve nedeni satırda görünür.

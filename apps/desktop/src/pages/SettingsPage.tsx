@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import type { AppInfo, Settings, SiteRule, UpdateInfo } from "../lib/types";
+import type { AppInfo, Settings, SiteRule, ToolStatus, UpdateInfo } from "../lib/types";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
 import { ErrorNote, Field, PageHeader, Toggle } from "../components/ui";
 
 const TABS = [
   ["general", "Genel"], ["connection", "Bağlantı"], ["download", "İndirme"], ["speed", "Hız"],
-  ["filetypes", "Dosya türleri"], ["browser", "Tarayıcı"], ["proxy", "Proxy"], ["about", "Hakkında"],
+  ["filetypes", "Dosya türleri"], ["browser", "Tarayıcı"], ["video", "Video siteleri"], ["proxy", "Proxy"], ["about", "Hakkında"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -23,6 +23,24 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
   const [proxyPass, setProxyPass] = useState("");
   const [proxyMsg, setProxyMsg] = useState<string | null>(null);
   const [newRule, setNewRule] = useState({ pattern: "", action: "exclude" });
+  const [tools, setTools] = useState<ToolStatus | null>(null);
+  const [toolBusy, setToolBusy] = useState(false);
+  const [toolMsg, setToolMsg] = useState<string | null>(null);
+  const loadTools = () => api.toolStatus().then(setTools).catch((e) => setError(e.message));
+  useEffect(() => { if (tab === "video") loadTools(); }, [tab]);
+  useEffect(() => {
+    if (!toolBusy) return;
+    const t = setInterval(loadTools, 1000);
+    return () => clearInterval(t);
+  }, [toolBusy]);
+  const toolAction = (f: () => Promise<void>, done: string) => {
+    setToolBusy(true); setToolMsg(null); setError(null);
+    f().then(() => setToolMsg(done)).catch((e) => setToolMsg(`Başarısız: ${e.message}`)).finally(() => { setToolBusy(false); loadTools(); });
+  };
+  const pickFfmpeg = async () => {
+    const dir = await open({ directory: true, multiple: false });
+    if (typeof dir === "string") set("videoSites", { ffmpegDir: dir });
+  };
   useEffect(() => setS(settings), [settings]);
   const loadRules = () => api.listSiteRules().then(setRules).catch((e) => setError(e.message));
   useEffect(() => { loadRules(); }, []);
@@ -167,6 +185,40 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
               </ul>
             </div>
             <div className="py-3 text-[12px] muted">Chrome ve Edge bağlantısı{later("Aşama 4–5")}</div>
+          </>}
+          {tab === "video" && <>
+            <div className="py-2 text-[12px] muted">
+              YouTube ve yt-dlp'nin desteklediği 1.000'den fazla sitedeki videolar indirilebilir. Görüntü ve ses ayrı geldiğinde ffmpeg ile birleştirilir;
+              YouTube'un sınamaları için bir JavaScript çalıştırıcısı (Deno veya Node.js 22+) kullanılır. DRM korumalı içerik ve canlı yayınlar indirilmez.
+              Sitelerin kullanım şartlarına uymak kullanıcının sorumluluğundadır.
+            </div>
+            <Toggle label="Video siteleri desteği" checked={s.videoSites.enabled} onChange={(v) => set("videoSites", { enabled: v })} />
+            <Toggle label="Eksik araçları resmî kaynaktan otomatik indir (SHA-256 doğrulamalı)" checked={s.videoSites.autoInstall} onChange={(v) => set("videoSites", { autoInstall: v })} />
+            <Toggle label="yt-dlp'yi haftada bir otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
+            <Field label="Varsayılan kalite">
+              <select className="field" value={s.videoSites.defaultQuality} onChange={(e) => set("videoSites", { defaultQuality: e.target.value })}>
+                <option value="best">En yüksek</option><option value="2160">En çok 2160p (4K)</option><option value="1440">En çok 1440p</option>
+                <option value="1080">En çok 1080p</option><option value="720">En çok 720p</option><option value="480">En çok 480p</option><option value="audio">Yalnızca ses</option>
+              </select>
+            </Field>
+            <Field label="ffmpeg klasörü (isteğe bağlı)" hint="Boşsa Nexus'un araç klasörü, sonra PATH aranır. Bilgisayarınızda zaten ffmpeg varsa seçerek ~200 MB indirmeden kurtulursunuz.">
+              <div className="flex gap-2">
+                <input className="field" value={s.videoSites.ffmpegDir} onChange={(e) => set("videoSites", { ffmpegDir: e.target.value })} placeholder="Otomatik" />
+                <button className="btn btn-ghost" onClick={pickFfmpeg}><FolderOpen size={15} /></button>
+              </div>
+            </Field>
+            <div className="mt-3 rounded-xl surface-2 p-3 text-[12px] space-y-1">
+              <div><span className="muted">yt-dlp:</span> {tools?.ytdlp ? <>{tools.ytdlpVersion ?? "?"} <span className="muted font-mono">({tools.ytdlp})</span></> : <span className="text-wait">kurulu değil</span>}</div>
+              <div><span className="muted">ffmpeg:</span> {tools?.ffmpeg ? <span className="font-mono">{tools.ffmpeg}</span> : <span className="text-wait">bulunamadı (görüntü+ses birleştirme için gerekli)</span>}</div>
+              <div><span className="muted">JavaScript çalıştırıcısı:</span> {tools?.jsRuntime ?? <span className="text-wait">bulunamadı (YouTube için gerekli)</span>}</div>
+              <div className="muted">Araç klasörü: <span className="font-mono">{tools?.toolsDir}</span></div>
+              {tools?.busy && <div className="text-wait">{tools.busy}</div>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 py-3">
+              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.installTools, "Araçlar hazır.")}>Eksik araçları kur</button>
+              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.updateYtdlp, "yt-dlp güncellendi.")}>yt-dlp'yi şimdi güncelle</button>
+              {toolMsg && <span className="text-[12px] muted">{toolMsg}</span>}
+            </div>
           </>}
           {tab === "proxy" && <>
             <Field label="Proxy türü">

@@ -168,7 +168,8 @@ pub async fn add_download(state: State<'_, AppState>, request: NewDownload, toke
     if let Some(p) = token.and_then(|t| state.pending.lock().unwrap().remove(&t)) {
         request.cookies = p.cookies;
         request.user_agent = p.user_agent;
-        request.media_kind = p.media_kind;
+        // Video sitesi için arayüzde seçilen kalite ("site:720") korunur.
+        request.media_kind = request.media_kind.filter(|k| k.starts_with("site")).or(p.media_kind);
         request.referrer = request.referrer.or(p.referrer);
         request.source = p.source;
     }
@@ -373,6 +374,32 @@ pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAd
         token: token.clone(), url: r.url.clone(), file_name: r.file_name.clone(), referrer: r.referrer.clone(),
         source: r.source.clone(), media_kind: r.media_kind.clone(), start_paused: r.start_paused,
     }).collect()
+}
+
+// ---------------- video siteleri (yt-dlp) ----------------
+
+#[tauri::command]
+pub async fn site_info(state: State<'_, AppState>, url: String) -> CmdResult<nexus_core::engine::site::SiteInfo> {
+    let engine = state.engine.clone();
+    engine.site_info(&url).await.map_err(ui)
+}
+
+#[tauri::command]
+pub async fn tool_status(state: State<'_, AppState>) -> CmdResult<nexus_core::engine::tools::ToolStatus> {
+    let engine = state.engine.clone();
+    Ok(engine.tool_status().await)
+}
+
+#[tauri::command]
+pub async fn install_tools(state: State<'_, AppState>) -> CmdResult<()> {
+    let engine = state.engine.clone();
+    engine.install_tools().await.map_err(ui)
+}
+
+#[tauri::command]
+pub async fn update_ytdlp(state: State<'_, AppState>) -> CmdResult<()> {
+    let engine = state.engine.clone();
+    engine.update_ytdlp().await.map_err(ui)
 }
 
 /// GitHub Releases üzerinden yeni sürüm denetimi.

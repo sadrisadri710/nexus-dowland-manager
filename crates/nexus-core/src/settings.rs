@@ -147,6 +147,26 @@ impl Default for BrowserSettings {
     }
 }
 
+/// Video siteleri (YouTube vb.) — yt-dlp ile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct VideoSiteSettings {
+    pub enabled: bool,
+    /// Eksik araçları (yt-dlp, ffmpeg, Deno) resmî kaynaktan indirip kurmaya izin ver.
+    pub auto_install: bool,
+    /// yt-dlp'yi haftada bir kendiliğinden güncelle (siteler sık değişir).
+    pub auto_update: bool,
+    /// Boşsa: araçlar klasörü, sonra PATH.
+    pub ffmpeg_dir: String,
+    /// Varsayılan kalite: "best" veya en çok yükseklik ("1080", "720", ...), "audio" = yalnızca ses.
+    pub default_quality: String,
+}
+impl Default for VideoSiteSettings {
+    fn default() -> Self {
+        Self { enabled: true, auto_install: true, auto_update: true, ffmpeg_dir: String::new(), default_quality: "1080".into() }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -156,6 +176,7 @@ pub struct Settings {
     pub speed: SpeedSettings,
     pub proxy: ProxySettings,
     pub browser: BrowserSettings,
+    pub video_sites: VideoSiteSettings,
 }
 
 pub const ALLOWED_CONNECTIONS: [u32; 6] = [1, 2, 4, 8, 16, 32];

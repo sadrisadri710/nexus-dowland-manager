@@ -17,7 +17,8 @@ export interface AddRequest {
   source: string;
   /** Ekle penceresi gösterilsin mi (kullanıcı onayı masaüstünde) */
   interactive?: boolean;
-  mediaKind?: "file" | "hls" | "dash" | null;
+  /** "site": video sitesi sayfası (YouTube vb.); uygulama yt-dlp ile çözer. */
+  mediaKind?: "file" | "hls" | "dash" | "site" | null;
 }
 
 export type HostRequest =

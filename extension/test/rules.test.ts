@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, extensionOf, hostMatches, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "../src/rules.ts";
+import { DEFAULT_SETTINGS, extensionOf, hostMatches, isStreamFragmentHost, isVideoSite, isYouTubeVideoPage, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "../src/rules.ts";
 
 test("URL doğrulama", () => {
   assert.ok(validUrl("https://ornek.com/a.zip"));
@@ -72,4 +72,18 @@ test("DASH DRM", () => {
   const d = parseMpd('<MPD><Representation id="1" bandwidth="500000" height="720" mimeType="video/mp4"/></MPD>');
   assert.ok(!d.drm);
   assert.equal(d.representations[0].height, 720);
+});
+
+test("video siteleri ve YouTube video sayfaları", () => {
+  assert.equal(isYouTubeVideoPage("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), true);
+  assert.equal(isYouTubeVideoPage("https://m.youtube.com/shorts/abc"), true);
+  assert.equal(isYouTubeVideoPage("https://youtu.be/abc"), true);
+  assert.equal(isYouTubeVideoPage("https://www.youtube.com/"), false);
+  assert.equal(isYouTubeVideoPage("https://www.youtube.com/results?search_query=x"), false);
+  assert.equal(isYouTubeVideoPage("https://notyoutube.com/watch?v=x"), false);
+  assert.equal(isVideoSite("https://vimeo.com/123"), true);
+  assert.equal(isVideoSite("https://www.tiktok.com/@a/video/1"), true);
+  assert.equal(isVideoSite("https://example.com/v.mp4"), false);
+  assert.equal(isStreamFragmentHost("https://rr1---sn-x.googlevideo.com/videoplayback?itag=137"), true);
+  assert.equal(isStreamFragmentHost("https://cdn.example.com/a.mp4"), false);
 });

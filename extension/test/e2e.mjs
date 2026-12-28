@@ -114,6 +114,12 @@ try {
   await sleep(1000);
   const added = fs.readFileSync(log, "utf8").includes('"source": "popup"');
   check("Popup'tan URL eklendi", added);
+  // Video sitesi sayfası: sayfa adresi "site" türüyle uygulamaya gitmeli (uygulama yt-dlp ile çözer).
+  const yt = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+  const sr = await popup.evaluate((u) => chrome.runtime.sendMessage({ type: "download-page", url: u, title: "Deneme" }), yt);
+  await sleep(800);
+  const siteSent = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.type === "add" && m.url === yt);
+  check("Video sitesi sayfası uygulamaya gönderildi", sr?.ok === true && siteSent?.mediaKind === "site" && siteSent?.interactive === true, JSON.stringify(siteSent ?? sr));
   await page.bringToFront();
   await page.evaluate(() => document.getElementById("nexus-dm-root") && null);
   await page.screenshot({ path: path.join(work, "page.png") });

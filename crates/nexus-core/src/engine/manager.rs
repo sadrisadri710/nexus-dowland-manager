@@ -68,6 +68,7 @@ pub struct Engine {
     extra_headers: Mutex<HashMap<String, reqwest::header::HeaderMap>>,
     events: broadcast::Sender<EngineEvent>,
     wake: Notify,
+    tools: Arc<super::tools::Tools>,
 }
 
 fn build_client(s: &Settings) -> Result<reqwest::Client> {
@@ -101,6 +102,19 @@ fn build_client(s: &Settings) -> Result<reqwest::Client> {
     b.build().map_err(|e| NexusError::Other(format!("HTTP istemcisi oluşturulamadı: {e}")))
 }
 
+/// yt-dlp için proxy adresi. Parola komut satırında görünmesin diye eklenmez;
+/// kimlik doğrulamalı proxy'lerde video siteleri proxy'siz değil, sistem ayarıyla çalışır.
+fn proxy_url(s: &Settings) -> Option<String> {
+    match s.proxy.mode.as_str() {
+        "none" => Some(String::new()),
+        "http" | "https" | "socks5" if !s.proxy.host.is_empty() && s.proxy.username.is_empty() => {
+            let scheme = if s.proxy.mode == "socks5" { "socks5" } else { s.proxy.mode.as_str() };
+            Some(format!("{scheme}://{}:{}", s.proxy.host, s.proxy.port))
+        }
+        _ => None,
+    }
+}
+
 fn hhmm(s: &str) -> Option<u32> {
     let (h, m) = s.split_once(':')?;
     Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
@@ -121,6 +135,7 @@ impl Engine {
     pub fn new(db: Database, data_dir: PathBuf, default_download_dir: PathBuf) -> Result<Arc<Self>> {
         let settings = db.load_settings()?;
         let client = build_client(&settings)?;
+        let data_dir_tools = data_dir.join("tools");
         let (tx, _) = broadcast::channel(256);
         let e = Arc::new(Self {
             db,
@@ -134,6 +149,7 @@ impl Engine {
             extra_headers: Mutex::new(HashMap::new()),
             events: tx,
             wake: Notify::new(),
+            tools: Arc::new(super::tools::Tools::new(data_dir_tools)),
         });
         e.apply_speed_profile();
         Ok(e)
@@ -221,11 +237,69 @@ impl Engine {
 
     // ---------------- komutlar ----------------
 
+    // ---------------- video siteleri ----------------
+
+    pub async fn site_info(&self, url: &str) -> Result<super::site::SiteInfo> {
+        let url = probe::validate_url(url)?;
+        let s = self.settings();
+        if !s.video_sites.enabled {
+            return Err(NexusError::Other("Video siteleri desteği Ayarlar'da kapalı.".into()));
+        }
+        let client = self.client.read().unwrap().clone();
+        let t = self.tools.ensure(&client, &s.video_sites).await?;
+        super::site::info(&t, url.as_str(), proxy_url(&s).as_deref()).await
+    }
+
+    pub async fn tool_status(&self) -> super::tools::ToolStatus {
+        self.tools.status(&self.settings().video_sites).await
+    }
+
+    pub async fn install_tools(&self) -> Result<()> {
+        let client = self.client.read().unwrap().clone();
+        self.tools.install_missing(&client, &self.settings().video_sites).await
+    }
+
+    pub async fn update_ytdlp(&self) -> Result<()> {
+        let client = self.client.read().unwrap().clone();
+        self.tools.update_ytdlp(&client).await
+    }
+
+    async fn add_site(&self, req: NewDownload, media_kind: String) -> Result<Download> {
+        let audio = media_kind.ends_with(":audio");
+        let stem = req
+            .file_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(|n| probe::sanitize_filename(n))
+            .unwrap_or_else(|| "video".into());
+        // Uzantı indirme bitince gerçek biçime göre düzeltilir; kategori için tahmini uzantı.
+        let lower = stem.to_ascii_lowercase();
+        let has_media_ext = [".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg"].iter().any(|e| lower.ends_with(e));
+        let name = if has_media_ext { stem } else { format!("{stem}.{}", if audio { "m4a" } else { "mp4" }) };
+        let mut req = req;
+        req.file_name = Some(name);
+        req.media_kind = Some(media_kind);
+        req.cookies = None; // tarayıcı çerezleri video sitelerine verilmez
+        self.add_resolved(req).await
+    }
+
     pub async fn add(&self, req: NewDownload) -> Result<Download> {
+        if let Some(k) = req.media_kind.as_deref().filter(|k| *k == "site" || k.starts_with(super::site::KIND_PREFIX)) {
+            // Kalite belirtilmemişse ("site") kullanıcının varsayılan kalitesi.
+            let q = if k == "site" { self.settings().video_sites.default_quality } else { super::site::quality_of(k).unwrap_or("best").to_string() };
+            let kind = super::site::kind_for(&q);
+            return self.add_site(req.clone(), kind).await;
+        }
+        self.add_resolved(req).await
+    }
+
+    async fn add_resolved(&self, req: NewDownload) -> Result<Download> {
         let url = probe::validate_url(&req.url)?;
         let headers = probe::browser_headers(req.cookies.as_deref(), req.user_agent.as_deref());
         let path = url.path().to_ascii_lowercase();
         let media_kind = match req.media_kind.as_deref() {
+            Some(k) if k.starts_with(super::site::KIND_PREFIX) => k,
             Some("hls") => "hls",
             Some("dash") => "dash",
             _ if path.ends_with(".m3u8") => "hls",
@@ -346,6 +420,7 @@ impl Engine {
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.hls"))).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.dash"))).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.site"))).await;
         self.db.replace_segments(id, &[])?;
         let mut d = self.db.get_download(id)?;
         d.downloaded = 0;
@@ -370,6 +445,7 @@ impl Engine {
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.hls"))).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.dash"))).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.site"))).await;
         self.db.replace_segments(id, &[])?;
         let mut d = self.db.get_download(id)?;
         d.downloaded = 0;
@@ -602,6 +678,9 @@ impl Engine {
         };
         let ctx = Arc::new(JobCtx {
             on_started: notify,
+            tools: self.tools.clone(),
+            video: s.video_sites.clone(),
+            proxy_url: proxy_url(&s),
             client: self.client.read().unwrap().clone(),
             headers: self.extra_headers.lock().unwrap().get(&d.id).cloned().unwrap_or_default(),
             db: self.db.clone(),

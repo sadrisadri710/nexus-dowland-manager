@@ -81,7 +81,11 @@
 - İngilizce arayüz çevirisi kısmi. Firefox desteği yok (gelecek sürüm).
 - Windows'ta henüz elle denenmeyenler: MSI kurulumu, kaldırma, tepsi menüsü, uyku/kapatma eylemleri, Edge.
 
-## Sonraki sürüm (test.4 adayı)
+## Sonraki sürüm (test.6 sonrası)
+- YouTube ve video siteleri (yt-dlp): kalite listesi, görüntü+ses birleştirme (ffmpeg), duraklat/sürdür, Türkçe hata açıklamaları. Araçlar (yt-dlp, ffmpeg, Deno) bulunur ya da resmî kaynaktan SHA-256 doğrulamalı indirilir; yt-dlp haftalık güncellenir. Uzantıda "Bu videoyu indir" düğmesi ve sağ tık menüsü. Testler: yerel sayfa + gerçek yt-dlp ile indirme, duraklat/sürdür, DASH birleştirme ve yalnızca ses (yt-dlp yoksa atlanır); araç indirme testi (internet, `--ignored`). Gerçek YouTube denemesi PC'de yapılacak.
+- DRM'li içerik bilerek desteklenmez.
+
+## Önceki sürüm (test.4 adayı)
 - FTP/FTPS indirme: REST ile çok parçalı ve kaldığı yerden devam, 421'de bağlantı azaltma, parola gizleme (3 test, yerel FTP sunucusu).
 - DASH indirme: SegmentTemplate ($Number$/$Time$/SegmentTimeline), SegmentList, tek dosya; görüntü + ses tek MP4'te birleştirilir (kutu düzeyinde, yeniden kodlama yok). ffmpeg ile üretilen gerçek akışla ffprobe/ffmpeg doğrulaması (test, ffmpeg yoksa atlanır). DRM ve canlı sunumlar reddedilir.
 - Sunucu bağlantı sınırlaması (429/503): bağlantı sayısı düşürülür, Retry-After beklenir.
