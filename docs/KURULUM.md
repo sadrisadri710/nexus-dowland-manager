@@ -17,13 +17,13 @@ Uygulama her açılışta tarayıcı kaydını yeniden doğrular. Uygulamanın y
 
 ## 2. Chrome / Edge / Brave eklentisi
 
-Eklenti Nexus kurulumuyla birlikte gelir ve `%LOCALAPPDATA%\Nexus Download Manager\tarayici-eklentisi` klasörüne yerleşir. Nexus her güncellendiğinde bu klasör de kendiliğinden yenilenir; tarayıcı eklentiyi aynı yerden yüklemeye devam eder.
+Eklenti Nexus kurulumuyla birlikte gelir ve `%APPDATA%\com.nexusdm.app\tarayici-eklentisi` klasörüne yerleşir. Nexus her güncellendiğinde bu klasör de kendiliğinden yenilenir; tarayıcı eklentiyi aynı yerden yüklemeye devam eder.
 
 Nexus ilk açılışta, bağlı bir tarayıcı yoksa **Tarayıcı eklentisini kur** penceresini gösterir (sonra açmak için: Ayarlar > Tarayıcı > *Eklentiyi kur / bağlantıyı denetle*):
 
-1. Tarayıcınızı seçip **eklentiler sayfasını aç**'a basın. Klasör yolu bu sırada panoya kopyalanır.
+1. Tarayıcınızı seçip **aç, adresi kopyala**ya basın; açılan pencerede adres çubuğuna Ctrl+V yapıp Enter'a basın (tarayıcılar bu sayfayı dışarıdan açmaya izin vermez).
 2. Sağ üstten **Geliştirici modu**nu açın.
-3. **Paketlenmemiş öğe yükle**'ye basın, açılan pencerenin adres çubuğuna **Ctrl+V** ile yolu yapıştırıp **Klasör seç**'e basın.
+3. **Paketlenmemiş öğe yükle**'ye basın (yolu pencerede **Yolu kopyala** ile alın), açılan pencerenin adres çubuğuna **Ctrl+V** ile yolu yapıştırıp **Klasör seç**'e basın.
 4. Pencere eklentinin bağlandığını kendiliğinden görür ve "Eklenti bağlandı" der.
 
 Chrome, Web Mağazası dışındaki eklentilerin kullanıcıya sorulmadan kurulmasına izin vermez; bu yüzden bu adımlar bir kez gerekir.

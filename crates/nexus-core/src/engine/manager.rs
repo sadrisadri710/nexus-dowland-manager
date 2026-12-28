@@ -152,6 +152,8 @@ impl Engine {
             tools: Arc::new(super::tools::Tools::new(data_dir_tools)),
         });
         e.apply_speed_profile();
+        // Uygulama çökmüşse geride kalmış olabilecek oturum (çerez) dosyalarını sil.
+        super::site::sweep_cookie_files(&e.temp_dir());
         Ok(e)
     }
 

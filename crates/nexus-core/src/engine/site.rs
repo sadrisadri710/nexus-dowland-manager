@@ -297,6 +297,20 @@ pub fn explain_error(stderr: &str) -> String {
     format!("{hint} (Ayrıntı: {})", line.chars().take(300).collect::<String>())
 }
 
+/// Geçici klasörde kalmış çerez dosyalarını siler (`bilgi-*.cerez`, `*.site/oturum.cerez`).
+pub fn sweep_cookie_files(temp_dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(temp_dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.ends_with(".cerez") && p.is_file() {
+            let _ = std::fs::remove_file(&p);
+        } else if name.ends_with(".site") && p.is_dir() {
+            let _ = std::fs::remove_file(p.join("oturum.cerez"));
+        }
+    }
+}
+
 /// Sayfadaki videonun bilgilerini ve kalite seçeneklerini alır.
 pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path) -> Result<SiteInfo> {
     let mut args = common_args(t, proxy);
@@ -545,6 +559,19 @@ fn largest_file(dir: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sweeps_leftover_cookie_files() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("bilgi-x.cerez"), "a").unwrap();
+        std::fs::create_dir(d.path().join("5.site")).unwrap();
+        std::fs::write(d.path().join("5.site/oturum.cerez"), "a").unwrap();
+        std::fs::write(d.path().join("5.site/video.part"), "v").unwrap();
+        super::sweep_cookie_files(d.path());
+        assert!(!d.path().join("bilgi-x.cerez").exists());
+        assert!(!d.path().join("5.site/oturum.cerez").exists());
+        assert!(d.path().join("5.site/video.part").exists());
+    }
+
     use super::*;
 
     #[test]

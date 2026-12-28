@@ -149,7 +149,9 @@ fn find_exe(exe: &str) -> Option<PathBuf> {
 /// Tarayıcının eklentiler sayfasını açar (tarayıcı açıksa yeni sekmede).
 pub fn open_extensions_page(browser_id: &str) -> Result<(), String> {
     let b = detect_browsers().into_iter().find(|b| b.id == browser_id).ok_or("Tarayıcı bulunamadı.")?;
-    std::process::Command::new(&b.exe).arg(&b.extensions_url).spawn().map(|_| ()).map_err(|e| format!("Tarayıcı açılamadı: {e}"))
+    // Tarayıcılar chrome:// ve edge:// adreslerini komut satırından açmaz (boş sekme gelir);
+    // bu yüzden yalnızca yeni pencere açılır, adresi arayüz panoya kopyalar.
+    std::process::Command::new(&b.exe).arg("--new-window").spawn().map(|_| ()).map_err(|e| format!("Tarayıcı açılamadı: {e}"))
 }
 
 #[cfg(test)]

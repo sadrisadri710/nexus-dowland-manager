@@ -41,9 +41,12 @@ export function ExtensionSetupDialog({ onClose }: { onClose: () => void }) {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+  const [urlCopied, setUrlCopied] = useState(false);
+  // Tarayıcılar eklentiler sayfasını komut satırından açmaz: adresi panoya kopyalayıp tarayıcıyı açarız.
   const openPage = async () => {
     setError(null);
-    await copyPath();
+    await navigator.clipboard.writeText(page).catch(() => {});
+    setUrlCopied(true);
     api.openExtensionsPage(browser).catch((e) => setError(e.message));
   };
 
@@ -71,12 +74,14 @@ export function ExtensionSetupDialog({ onClose }: { onClose: () => void }) {
           {info.browsers.length === 0 && <div className="text-wait">Chrome, Edge veya Brave bulunamadı. Tarayıcınızın adres çubuğuna <span className="font-mono">chrome://extensions</span> yazarak devam edebilirsiniz.</div>}
           <ol className="list-decimal space-y-2 pl-5">
             <li>
-              <button className="btn btn-primary" disabled={!b} onClick={openPage}><ExternalLink size={14} /> {b ? `${b.name} eklentiler sayfasını aç` : "Eklentiler sayfası"}</button>
-              <div className="mt-1 muted">Açılmazsa adres çubuğuna <span className="font-mono">{page}</span> yazın.</div>
+              <button className="btn btn-primary" disabled={!b} onClick={openPage}><ExternalLink size={14} /> {b ? `${b.name}'u aç, adresi kopyala` : "Tarayıcıyı aç"}</button>
+              <div className="mt-1 muted">
+                Açılan pencerede adres çubuğuna <b>Ctrl+V</b> yapıp <b>Enter</b>'a basın{urlCopied ? " (adres panoda)" : ""}. Adres: <span className="font-mono">{page}</span>
+              </div>
             </li>
             <li>Sağ üstteki <b>Geliştirici modu</b> anahtarını açın.</li>
             <li>
-              <b>Paketlenmemiş öğe yükle</b>'ye basın; açılan pencerenin adres çubuğuna klasör yolunu yapıştırın (<b>Ctrl+V</b>) ve <b>Klasör seç</b>'e basın.
+              <b>Yolu kopyala</b>'ya, ardından <b>Paketlenmemiş öğe yükle</b>'ye basın; açılan pencerenin adres çubuğuna yolu yapıştırın (<b>Ctrl+V</b>) ve <b>Klasör seç</b>'e basın.
               <div className="mt-1 flex items-center gap-2">
                 <span className="truncate font-mono text-[11px] muted" title={info.path}>{info.path}</span>
                 <button className="btn btn-ghost" onClick={copyPath}><ClipboardCopy size={14} /> {copied ? "Kopyalandı" : "Yolu kopyala"}</button>

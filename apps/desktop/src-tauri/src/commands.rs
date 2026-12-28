@@ -387,6 +387,9 @@ pub fn extension_setup(state: State<AppState>) -> CmdResult<crate::ext_setup::Ex
         .list_browsers()
         .map_err(ui)?
         .into_iter()
+        // Yalnızca eklentinin kendisinin "merhaba" dediği (kimliğini bildirdiği) tarayıcılar bağlı sayılır;
+        // köprü kaydı sırasında yazılan satırlar eklentinin yüklü olduğunu göstermez.
+        .filter(|(_, extension_id, _, _): &(String, Option<String>, Option<String>, Option<String>)| extension_id.as_deref().is_some_and(|x| !x.is_empty()))
         .map(|(browser, extension_id, last_seen, version)| crate::ext_setup::ConnectedBrowser { browser, extension_id, last_seen, version })
         .collect();
     let b = nexus_core::brand::brand();

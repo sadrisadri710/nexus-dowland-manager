@@ -20,7 +20,7 @@ Nexus Download Manager ("Nexus") bir masaüstü indirme yöneticisi ve ona bağl
 Eklenti, ziyaret ettiğiniz sayfaların içeriğini, şifrelerinizi, form verilerinizi veya tarama geçmişinizi toplamaz ve kaydetmez.
 
 ## Uygulamanın sakladığı veriler
-- İndirme listesi, geçmiş ve ayarlar bilgisayarınızdaki yerel bir veritabanında (`%LOCALAPPDATA%\Nexus Download Manager`) tutulur.
+- İndirme listesi, geçmiş ve ayarlar bilgisayarınızdaki yerel bir veritabanında (`%APPDATA%\com.nexusdm.app`) tutulur.
 - Günlük dosyalarına çerez, parola veya yetki başlıkları yazılmaz.
 - Video sitelerinde tarayıcı çerezlerinin kullanılması varsayılan olarak **kapalıdır**; yalnızca Ayarlar > Video siteleri'nden açarsanız kullanılır ve geçici dosya iş bitince silinir.
 
