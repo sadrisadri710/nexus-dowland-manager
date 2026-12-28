@@ -17,7 +17,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   checkUpdate: (includePrerelease: boolean) => call<UpdateInfo>("check_update", { includePrerelease }),
-  siteInfo: (url: string) => call<SiteInfo>("site_info", { url }),
+  siteInfo: (url: string, token?: string | null) => call<SiteInfo>("site_info", { url, token: token ?? null }),
   toolStatus: () => call<ToolStatus>("tool_status"),
   installTools: () => call<void>("install_tools"),
   updateYtdlp: () => call<void>("update_ytdlp"),

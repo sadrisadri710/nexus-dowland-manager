@@ -379,9 +379,11 @@ pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAd
 // ---------------- video siteleri (yt-dlp) ----------------
 
 #[tauri::command]
-pub async fn site_info(state: State<'_, AppState>, url: String) -> CmdResult<nexus_core::engine::site::SiteInfo> {
+pub async fn site_info(state: State<'_, AppState>, url: String, token: Option<String>) -> CmdResult<nexus_core::engine::site::SiteInfo> {
     let engine = state.engine.clone();
-    engine.site_info(&url).await.map_err(ui)
+    // Uzantıdan gelen istekte tarayıcı oturumu (izin verildiyse motor kullanır).
+    let cookies = token.and_then(|t| state.pending.lock().unwrap().get(&t).and_then(|p| p.cookies.clone()));
+    engine.site_info(&url, cookies.as_deref()).await.map_err(ui)
 }
 
 #[tauri::command]

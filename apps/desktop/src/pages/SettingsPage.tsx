@@ -190,11 +190,14 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
             <div className="py-2 text-[12px] muted">
               YouTube ve yt-dlp'nin desteklediği 1.000'den fazla sitedeki videolar indirilebilir. Görüntü ve ses ayrı geldiğinde ffmpeg ile birleştirilir;
               YouTube'un sınamaları için bir JavaScript çalıştırıcısı (Deno veya Node.js 22+) kullanılır. DRM korumalı içerik ve canlı yayınlar indirilmez.
-              Sitelerin kullanım şartlarına uymak kullanıcının sorumluluğundadır.
+              Sitelerin kullanım şartlarına ve içerik haklarına uymak kullanıcının sorumluluğundadır.
             </div>
             <Toggle label="Video siteleri desteği" checked={s.videoSites.enabled} onChange={(v) => set("videoSites", { enabled: v })} />
             <Toggle label="Eksik araçları resmî kaynaktan otomatik indir (SHA-256 doğrulamalı)" checked={s.videoSites.autoInstall} onChange={(v) => set("videoSites", { autoInstall: v })} />
             <Toggle label="yt-dlp'yi haftada bir otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
+            <Toggle label="Tarayıcı oturumunu kullan (üyelere özel / yaş sınırlı videolar)"
+              hint="Video tarayıcıdan (uzantıyla) gönderildiğinde o sitenin çerezleri yt-dlp'ye verilir; böylece YouTube'da 'Katıl' ile erişebildiğiniz videolar da iner. Çerezler diske kalıcı yazılmaz, yalnızca indirme süresince geçici bir dosyada tutulup silinir. Uygulamaya elle yapıştırılan adreslerde oturum kullanılamaz."
+              checked={s.videoSites.useBrowserCookies} onChange={(v) => set("videoSites", { useBrowserCookies: v })} />
             <Field label="Varsayılan kalite">
               <select className="field" value={s.videoSites.defaultQuality} onChange={(e) => set("videoSites", { defaultQuality: e.target.value })}>
                 <option value="best">En yüksek</option><option value="2160">En çok 2160p (4K)</option><option value="1440">En çok 1440p</option>

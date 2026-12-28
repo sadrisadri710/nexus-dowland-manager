@@ -2,7 +2,7 @@
 
 import { NativeClient } from "./native.ts";
 import type { AddRequest, HostResponse, StatusResponse } from "./protocol.ts";
-import { extensionOf, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
+import { canonicalVideoPage, extensionOf, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
 import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
 
 declare const __PRODUCT__: string;
@@ -197,7 +197,7 @@ async function recordMedia(tabId: number, item: MediaItem) {
 /** Sayfadaki videoyu (YouTube vb.) uygulamaya gönderir; uygulama kalite sorar. */
 async function sendPage(pageUrl: string, title?: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    const r = await sendToApp({ url: pageUrl, fileName: null, referrer: null, source: "video", interactive: true, mediaKind: "site" });
+    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: null, referrer: null, source: "video", interactive: true, mediaKind: "site" });
     if (r.type === "error") throw new Error(r.message);
     return { ok: true };
   } catch (e) {

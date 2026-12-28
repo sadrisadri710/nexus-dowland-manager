@@ -160,10 +160,14 @@ pub struct VideoSiteSettings {
     pub ffmpeg_dir: String,
     /// Varsayılan kalite: "best" veya en çok yükseklik ("1080", "720", ...), "audio" = yalnızca ses.
     pub default_quality: String,
+    /// Uzantıdan gelen isteklerde tarayıcı oturumunu (çerezleri) yt-dlp'ye ver: üyelere özel
+    /// ("Katıl") veya yaş sınırlı videolar için. Çerezler yalnızca bellekte ve indirme süresince
+    /// geçici bir dosyada tutulur.
+    pub use_browser_cookies: bool,
 }
 impl Default for VideoSiteSettings {
     fn default() -> Self {
-        Self { enabled: true, auto_install: true, auto_update: true, ffmpeg_dir: String::new(), default_quality: "1080".into() }
+        Self { enabled: true, auto_install: true, auto_update: true, ffmpeg_dir: String::new(), default_quality: "1080".into(), use_browser_cookies: false }
     }
 }
 

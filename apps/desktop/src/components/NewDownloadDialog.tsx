@@ -71,7 +71,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
     const poll = setInterval(() => { api.toolStatus().then((t) => setToolMsg(t.busy)).catch(() => {}); }, 1000);
     const t = setTimeout(async () => {
       try {
-        const r = await api.siteInfo(u);
+        const r = await api.siteInfo(u, external?.token);
         if (my === seq.current) {
           setSite(r);
           setQuality(pickQuality(r, settings.videoSites?.defaultQuality ?? "1080"));

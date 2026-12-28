@@ -25,6 +25,8 @@ fn have(cmd: &str) -> bool {
     Command::new(cmd).arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
 }
 
+static COOKIES_SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// Range destekli, istenirse yavaş (yol "slow/" ile başlıyorsa) statik sunucu.
 async fn server(root: PathBuf) -> String {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -39,7 +41,11 @@ async fn server(root: PathBuf) -> String {
                 let n = s.read(&mut buf).await.unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = req.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
-                let (slow, file) = match path.strip_prefix("slow/") { Some(p) => (true, p.to_string()), None => (false, path.clone()) };
+                if let Some(c) = req.lines().find_map(|l| l.strip_prefix("Cookie: ").or_else(|| l.strip_prefix("cookie: "))) {
+                    COOKIES_SEEN.lock().unwrap().push(format!("{path} {c}"));
+                }
+                let bare = path.split('?').next().unwrap_or("").to_string();
+                let (slow, file) = match bare.strip_prefix("slow/") { Some(p) => (true, p.to_string()), None => (false, bare.clone()) };
                 let Ok(body) = std::fs::read(root.join(&file)) else {
                     let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
                     return;
@@ -125,7 +131,7 @@ async fn page_video_info_and_download() {
     let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
     if !have("ffmpeg") { eprintln!("ffmpeg yok, test atlandı"); return; }
     let e = setup(&yt).await;
-    let info = e.eng.site_info(&format!("{}/sayfa.html", e.base)).await.unwrap();
+    let info = e.eng.site_info(&format!("{}/sayfa.html", e.base), None).await.unwrap();
     assert!(info.title.starts_with("Deneme Videosu: Ş/ğ"), "{}", info.title);
     assert!(!info.file_stem.contains('/'));
     assert!(!info.qualities.is_empty());
@@ -183,7 +189,7 @@ async fn separate_video_and_audio_are_merged() {
         .arg(dash.join("akis.mpd"))
         .status().unwrap().success();
     assert!(ok);
-    let info = e.eng.site_info(&format!("{}/akis.mpd", e.base)).await.unwrap();
+    let info = e.eng.site_info(&format!("{}/akis.mpd", e.base), None).await.unwrap();
     assert!(info.qualities.iter().any(|q| q.id == "180"), "{:?}", info.qualities);
     assert!(info.qualities.iter().any(|q| q.id == "audio"));
     let d = e.eng.add(req(format!("{}/akis.mpd", e.base), "site:720", Some("Birlesik"))).await.unwrap();
@@ -203,4 +209,26 @@ async fn separate_video_and_audio_are_merged() {
     assert_eq!(a.status, DownloadStatus::Completed, "hata: {:?}", a.error);
     let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]).arg(Path::new(&a.save_dir).join(&a.file_name)).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "audio");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browser_session_is_used_only_when_allowed() {
+    let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    if !have("ffmpeg") { return; }
+    let e = setup(&yt).await;
+    // Varsayılan: kapalı → sunucu çerez görmemeli.
+    let d = e.eng.add(req(format!("{}/sayfa.html?k=1", e.base), "site:best", Some("Kapali"))).await.unwrap();
+    wait(&e.eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 90).await;
+    assert!(!COOKIES_SEEN.lock().unwrap().iter().any(|c| c.contains("k=1")), "izin yokken çerez gönderilmemeli");
+
+    let mut s = e.eng.settings();
+    s.video_sites.use_browser_cookies = true;
+    e.eng.update_settings(&s).unwrap();
+    let d = e.eng.add(req(format!("{}/sayfa.html?k=2", e.base), "site:best", Some("Acik"))).await.unwrap();
+    wait(&e.eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 90).await;
+    let d = e.eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert!(COOKIES_SEEN.lock().unwrap().iter().any(|c| c.contains("k=2") && c.contains("SID=gizli")), "{:?}", COOKIES_SEEN.lock().unwrap());
+    let work = e.root.join("data/temp").join(format!("{}.site", d.id));
+    assert!(!work.exists(), "geçici çerez dosyası silinmeli");
 }

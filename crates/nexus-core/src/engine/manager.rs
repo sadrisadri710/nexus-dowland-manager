@@ -239,7 +239,8 @@ impl Engine {
 
     // ---------------- video siteleri ----------------
 
-    pub async fn site_info(&self, url: &str) -> Result<super::site::SiteInfo> {
+    /// `cookies`: uzantıdan gelen tarayıcı oturumu; yalnızca kullanıcı izin verdiyse kullanılır.
+    pub async fn site_info(&self, url: &str, cookies: Option<&str>) -> Result<super::site::SiteInfo> {
         let url = probe::validate_url(url)?;
         let s = self.settings();
         if !s.video_sites.enabled {
@@ -247,7 +248,8 @@ impl Engine {
         }
         let client = self.client.read().unwrap().clone();
         let t = self.tools.ensure(&client, &s.video_sites).await?;
-        super::site::info(&t, url.as_str(), proxy_url(&s).as_deref()).await
+        let cookies = cookies.filter(|_| s.video_sites.use_browser_cookies);
+        super::site::info(&t, url.as_str(), proxy_url(&s).as_deref(), cookies, &self.temp_dir()).await
     }
 
     pub async fn tool_status(&self) -> super::tools::ToolStatus {
@@ -280,7 +282,9 @@ impl Engine {
         let mut req = req;
         req.file_name = Some(name);
         req.media_kind = Some(media_kind);
-        req.cookies = None; // tarayıcı çerezleri video sitelerine verilmez
+        if !self.settings().video_sites.use_browser_cookies {
+            req.cookies = None; // kullanıcı izin vermedikçe tarayıcı oturumu video sitelerine verilmez
+        }
         self.add_resolved(req).await
     }
 

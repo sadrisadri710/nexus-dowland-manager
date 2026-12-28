@@ -37,7 +37,7 @@ export interface Settings {
     launchOnStartup: boolean; runInTray: boolean; closeToTray: boolean; language: string;
     theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean; checkUpdates: boolean; includePrerelease: boolean;
   };
-  videoSites: { enabled: boolean; autoInstall: boolean; autoUpdate: boolean; ffmpegDir: string; defaultQuality: string; };
+  videoSites: { enabled: boolean; autoInstall: boolean; autoUpdate: boolean; ffmpegDir: string; defaultQuality: string; useBrowserCookies: boolean; };
   connection: {
     defaultConnections: number; maxConcurrentDownloads: number; timeoutSecs: number;
     maxRetries: number; retryDelaySecs: number; userAgent: string;

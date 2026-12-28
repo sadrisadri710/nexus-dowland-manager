@@ -129,6 +129,21 @@ export function isYouTubeVideoPage(url: string | undefined | null): boolean {
   } catch { return false; }
 }
 
+/** youtu.be/ID → youtube.com/watch?v=ID: oturum çerezleri youtube.com'a aittir. */
+export function canonicalVideoPage(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.hostname.toLowerCase() === "youtu.be" && u.pathname.length > 1) {
+      const w = new URL("https://www.youtube.com/watch");
+      w.searchParams.set("v", u.pathname.slice(1).split("/")[0]);
+      const t = u.searchParams.get("t");
+      if (t) w.searchParams.set("t", t);
+      return w.href;
+    }
+  } catch { /* olduğu gibi */ }
+  return url;
+}
+
 /** Video sitelerinin oynatıcı parçaları (ör. googlevideo videoplayback): tek başına
  *  oynatılamayan, süreli adresler. Algılanan medya listesine eklenmez; onun yerine sayfa indirilir. */
 export function isStreamFragmentHost(url: string | undefined | null): boolean {

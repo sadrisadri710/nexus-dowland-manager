@@ -7,7 +7,8 @@
 //!
 //! DRM'li içerik (Widevine/PlayReady/FairPlay) desteklenmez: yt-dlp bu biçimleri
 //! listeler ama indirmez; biz de bunları seçeneklerden çıkarıp açıkça bildiririz.
-//! Tarayıcı çerezleri yt-dlp'ye verilmez.
+//! Tarayıcı çerezleri yalnızca kullanıcı Ayarlar'da izin verdiyse ve istek uzantıdan geldiyse
+//! yt-dlp'ye verilir (üyelere özel videolar için); geçici çerez dosyası iş bitince silinir.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -202,6 +203,52 @@ pub fn format_args(quality: &str) -> Vec<String> {
     }
 }
 
+/// Bilinen iki parçalı üst alan adları (ör. co.uk, com.tr).
+const SECOND_LEVEL: &[&str] = &["co.uk", "com.tr", "org.tr", "gen.tr", "com.br", "co.jp", "com.au", "co.in", "co.kr", "com.mx", "com.ar"];
+
+/// Çerezin geçerli olacağı alan adı: www.youtube.com → .youtube.com
+pub fn cookie_domain(host: &str) -> String {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
+    let take = if SECOND_LEVEL.iter().any(|s| host.ends_with(&format!(".{s}"))) { 3 } else { 2 };
+    if labels.len() <= take || host.parse::<std::net::IpAddr>().is_ok() {
+        return host;
+    }
+    format!(".{}", labels[labels.len() - take..].join("."))
+}
+
+/// "a=b; c=d" biçimindeki çerez başlığını yt-dlp'nin okuduğu Netscape çerez dosyasına çevirir.
+pub fn netscape_cookies(cookie_header: &str, page_url: &str) -> Option<String> {
+    let u = url::Url::parse(page_url).ok()?;
+    let domain = cookie_domain(u.host_str()?);
+    let sub = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
+    let secure = if u.scheme() == "https" { "TRUE" } else { "FALSE" };
+    let expiry = chrono::Utc::now().timestamp() + 24 * 3600;
+    let mut out = String::from("# Netscape HTTP Cookie File\n");
+    let mut n = 0;
+    for part in cookie_header.split(';') {
+        let Some((k, v)) = part.trim().split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if k.is_empty() || k.contains(['\t', '\n', '\r']) || v.contains(['\t', '\n', '\r']) {
+            continue;
+        }
+        out.push_str(&format!("{domain}\t{sub}\t/\t{secure}\t{expiry}\t{k}\t{v}\n"));
+        n += 1;
+    }
+    (n > 0).then_some(out)
+}
+
+/// Çerez dosyasını yalnızca kullanıcının okuyabileceği şekilde yazar.
+async fn write_private(path: &Path, text: &str) -> Result<()> {
+    let mut o = tokio::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    let mut f = o.open(path).await?;
+    tokio::io::AsyncWriteExt::write_all(&mut f, text.as_bytes()).await?;
+    Ok(())
+}
+
 fn common_args(t: &Resolved, proxy: Option<&str>) -> Vec<String> {
     let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--no-color", "--ignore-config", "--no-mtime"].iter().map(|s| s.to_string()).collect();
     if let Some(d) = &t.ffmpeg_dir {
@@ -231,9 +278,9 @@ pub fn explain_error(stderr: &str) -> String {
     let hint = if low.contains("drm") {
         "Bu içerik DRM ile korunuyor; Nexus DRM'li içerik indirmez."
     } else if low.contains("sign in to confirm your age") || low.contains("age-restricted") {
-        "Video yaş sınırlı; oturum gerektirdiği için indirilemedi."
+        "Video yaş sınırlı ve oturum istiyor. Ayarlar > Video siteleri'nde \"Tarayıcı oturumunu kullan\"ı açıp videoyu tarayıcıdan gönderin."
     } else if low.contains("members-only") || low.contains("join this channel") || low.contains("premium") {
-        "Bu video üyelere/abonelere özel; indirilemedi."
+        "Bu video üyelere/abonelere özel. Ayarlar > Video siteleri'nde \"Tarayıcı oturumunu kullan\"ı açın ve videoyu tarayıcıdan (uzantıyla) gönderin."
     } else if low.contains("private video") {
         "Video gizli; indirilemedi."
     } else if low.contains("unsupported url") {
@@ -251,12 +298,25 @@ pub fn explain_error(stderr: &str) -> String {
 }
 
 /// Sayfadaki videonun bilgilerini ve kalite seçeneklerini alır.
-pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>) -> Result<SiteInfo> {
+pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path) -> Result<SiteInfo> {
     let mut args = common_args(t, proxy);
+    let jar = match cookies.and_then(|c| netscape_cookies(c, url)) {
+        Some(text) => {
+            tokio::fs::create_dir_all(temp_dir).await?;
+            let p = temp_dir.join(format!("bilgi-{}.cerez", uuid::Uuid::new_v4()));
+            write_private(&p, &text).await?;
+            args.push("--cookies".into());
+            args.push(p.display().to_string());
+            Some(p)
+        }
+        None => None,
+    };
     args.extend(["-J".to_string(), "--".to_string(), url.to_string()]);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(120), command(&t.ytdlp).args(&args).output())
-        .await
-        .map_err(|_| NexusError::Other("Video bilgisi 2 dakikada alınamadı.".into()))??;
+    let out = tokio::time::timeout(std::time::Duration::from_secs(120), command(&t.ytdlp).args(&args).output()).await;
+    if let Some(p) = jar {
+        let _ = tokio::fs::remove_file(p).await;
+    }
+    let out = out.map_err(|_| NexusError::Other("Video bilgisi 2 dakikada alınamadı.".into()))??;
     if !out.status.success() {
         return Err(NexusError::Other(explain_error(&String::from_utf8_lossy(&out.stderr))));
     }
@@ -324,11 +384,32 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
         args.push("-r".into());
         args.push(l.to_string());
     }
+    // Kullanıcı izin verdiyse tarayıcı oturumu (üyelere özel videolar). Dosya iş bitince silinir.
+    let cookie_file = work.join("oturum.cerez");
+    let header = ctx.headers.get(reqwest::header::COOKIE).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let mut used_cookies = false;
+    if ctx.video.use_browser_cookies {
+        if let Some(text) = header.as_deref().and_then(|h| netscape_cookies(h, &d.url)) {
+            write_private(&cookie_file, &text).await?;
+            args.push("--cookies".into());
+            args.push(cookie_file.display().to_string());
+            used_cookies = true;
+        }
+    }
     args.push("--".into());
     args.push(d.url.clone());
 
+    let res = run_process(&ctx, &id, &mut d, &tools, &args, &work).await;
+    if used_cookies {
+        let _ = tokio::fs::remove_file(&cookie_file).await;
+    }
+    res
+}
+
+async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Download, tools: &Resolved, args: &[String], work: &Path) -> Result<Outcome> {
+    let id = id.to_string();
     let mut child = command(&tools.ytdlp)
-        .args(&args)
+        .args(args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -386,7 +467,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
         ctx.db.set_progress(&id, got)?;
         let reason = if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause };
         if reason == StopReason::Cancel {
-            let _ = tokio::fs::remove_dir_all(&work).await;
+            let _ = tokio::fs::remove_dir_all(work).await;
         }
         return Ok(Outcome::Stopped(reason));
     }
@@ -400,7 +481,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
     ctx.progress.phase.store(2, Ordering::Release);
     let produced = match out_file.filter(|p| p.is_file()) {
         Some(p) => p,
-        None => largest_file(&work).ok_or_else(|| NexusError::Other("yt-dlp bitti ama çıktı dosyası bulunamadı.".into()))?,
+        None => largest_file(work).ok_or_else(|| NexusError::Other("yt-dlp bitti ama çıktı dosyası bulunamadı.".into()))?,
     };
     let ext = produced.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "mp4".into());
     let stem = d.file_name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| d.file_name.clone());
@@ -411,7 +492,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
         tokio::fs::copy(&produced, &target).await?;
         tokio::fs::remove_file(&produced).await?;
     }
-    let _ = tokio::fs::remove_dir_all(&work).await;
+    let _ = tokio::fs::remove_dir_all(work).await;
     let size = tokio::fs::metadata(&target).await?.len();
     d.file_name = target.file_name().unwrap().to_string_lossy().into_owned();
     d.total_size = Some(size);
@@ -421,9 +502,9 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
     if ctx.cfg.verify_sha256 {
         d.sha256 = super::job::sha256_file(&target, &ctx.cancel).await.ok();
     }
-    ctx.db.update_download(&d)?;
+    ctx.db.update_download(d)?;
     ctx.db.add_history(&id, "completed", Some(&target.display().to_string()), size)?;
-    Ok(Outcome::Completed(d))
+    Ok(Outcome::Completed(d.clone()))
 }
 
 fn largest_file(dir: &Path) -> Option<PathBuf> {
@@ -481,6 +562,23 @@ mod tests {
         assert!(parse_info(drm, "u").unwrap_err().to_string().contains("DRM"));
         let live = r#"{"title":"Canlı","is_live":true,"formats":[]}"#;
         assert!(parse_info(live, "u").is_err());
+    }
+
+    #[test]
+    fn cookie_file() {
+        assert_eq!(cookie_domain("www.youtube.com"), ".youtube.com");
+        assert_eq!(cookie_domain("m.youtube.com"), ".youtube.com");
+        assert_eq!(cookie_domain("www.bbc.co.uk"), ".bbc.co.uk");
+        assert_eq!(cookie_domain("localhost"), "localhost");
+        assert_eq!(cookie_domain("127.0.0.1"), "127.0.0.1");
+        let t = netscape_cookies("SID=abc; __Secure-3PSID=x=y; bozuk; ", "https://www.youtube.com/watch?v=1").unwrap();
+        assert!(t.starts_with("# Netscape HTTP Cookie File\n"));
+        let lines: Vec<&str> = t.lines().skip(1).collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with(".youtube.com\tTRUE\t/\tTRUE\t"));
+        assert!(lines[0].ends_with("\tSID\tabc"));
+        assert!(lines[1].ends_with("\t__Secure-3PSID\tx=y"));
+        assert!(netscape_cookies("", "https://x.com").is_none());
     }
 
     #[test]

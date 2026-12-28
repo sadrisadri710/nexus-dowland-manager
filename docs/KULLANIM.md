@@ -48,7 +48,7 @@ Nexus; YouTube (normal videolar, Shorts) başta olmak üzere Vimeo, Dailymotion,
 **Sınırlar:**
 - DRM korumalı içerik (Netflix, Disney+, satın alınmış/kiralanmış filmler) indirilmez; Nexus bunu açıkça bildirir.
 - Canlı yayınlar indirilmez; yayın bittikten sonra kayıt indirilebilir. Oynatma listeleri şimdilik tek tek videolar olarak indirilir.
-- Tarayıcı çerezleri video sitelerine verilmez; bu yüzden yaş sınırlı, üyelere özel veya gizli videolar indirilemez.
+- **Üyelere özel ("Katıl") ve yaş sınırlı videolar:** **Ayarlar > Video siteleri > Tarayıcı oturumunu kullan** açıkken, tarayıcıdan (uzantıyla) gönderilen videolarda o sitenin çerezleri yt-dlp'ye verilir; böylece hesabınızla erişebildiğiniz videolar iner. Varsayılan kapalıdır. Çerezler diske kalıcı yazılmaz; indirme süresince geçici bir dosyada tutulur ve silinir. Uygulamaya elle yapıştırılan adreslerde oturum kullanılamaz; Nexus yeniden başlatılırsa yarım kalmış böyle bir indirmeyi tarayıcıdan yeniden göndermek gerekebilir.
 - Hız sınırı indirme başlarken uygulanır; indirme sürerken değiştirilen sınır, duraklatıp sürdürünce geçerli olur.
 - Sitelerin kullanım şartlarına uymak kullanıcının sorumluluğundadır.
 
