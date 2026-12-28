@@ -496,3 +496,28 @@ async fn pause_is_prompt_under_low_speed_limit() {
     assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
     assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn speed_limit_holds_with_many_connections() {
+    // 8 bağlantıda da toplam hız sınırı aşılmamalı (sınırın ~2 katına çıkan hataya karşı).
+    let body = data(8 * 1024 * 1024);
+    let (base, _c) = server(body.clone()).await;
+    let e = env();
+    let eng = engine(&e, |_| {});
+    let mut req = new(format!("{base}/r.bin"));
+    req.start_paused = true;
+    req.connections = Some(8);
+    let d = eng.add(req).await.unwrap();
+    let limit = 20 * 1024u64;
+    eng.set_download_limit(&d.id, limit).unwrap();
+    eng.start(&d.id).unwrap();
+    wait_status(&eng, &d.id, &[DownloadStatus::Downloading], 10).await;
+    let sum = || eng.db().get_segments(&d.id).unwrap().iter().map(|s| s.downloaded).sum::<u64>();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let (a, t) = (sum(), Instant::now());
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let rate = (sum() - a) as f64 / t.elapsed().as_secs_f64();
+    eng.pause(&d.id).unwrap();
+    assert!(rate < limit as f64 * 1.3, "hız {rate:.0} B/sn, sınır {limit}");
+    assert!(rate > limit as f64 * 0.6, "hız {rate:.0} B/sn, sınır {limit}");
+}

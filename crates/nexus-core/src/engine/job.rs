@@ -578,11 +578,12 @@ async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, seg: 
                 data = &data[..allowed];
             }
         }
-        // Önce yaz, sonra bekle: duraklatılınca alınmış veri kaybolmaz.
+        // Bekleme duraklatmayla kesilse de elimizdeki veri yazılır, kaybolmaz.
+        let go_on = ctx.throttle(data.len()).await;
         file.write_all(data).await?;
         write_pos += data.len() as u64;
         seg.downloaded.store(write_pos - seg.start, Ordering::Release);
-        if !ctx.throttle(data.len()).await {
+        if !go_on {
             file.flush().await?;
             return Ok(());
         }
