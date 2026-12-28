@@ -45,6 +45,8 @@ export default function App() {
   const [queues, setQueues] = useState<Queue[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<Record<string, LiveProgress>>({});
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const [totalSpeed, setTotalSpeed] = useState(0);
   const [newUrl, setNewUrl] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -88,8 +90,17 @@ export default function App() {
       setUnseenErrors((n) => n + 1);
       if (ev.error) flash(ev.error);
     }
-    if (ev.type === "changed" && !["downloading", "probing", "retrying"].includes(ev.status)) {
-      setLive((l) => { const n = { ...l }; delete n[ev.id]; return n; });
+    if (ev.type === "changed") {
+      // Satırı hemen güncelle; liste 250 ms sonra tazelenene kadar eski kayıt (0 B) görünmesin.
+      const last = liveRef.current[ev.id];
+      setDownloads((ds) => ds.map((d) => d.id !== ev.id ? d : {
+        ...d, status: ev.status, error: ev.error ?? d.error,
+        downloaded: Math.max(d.downloaded, last?.downloaded ?? 0),
+        totalSize: d.totalSize ?? last?.total ?? null,
+      }));
+      if (!["downloading", "probing", "retrying"].includes(ev.status)) {
+        setLive((l) => { const n = { ...l }; delete n[ev.id]; return n; });
+      }
     }
     if (reloadTimer.current == null) {
       reloadTimer.current = window.setTimeout(() => { reloadTimer.current = null; reload(); }, 250);
