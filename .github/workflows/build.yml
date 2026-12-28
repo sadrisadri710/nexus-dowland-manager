@@ -53,14 +53,17 @@ jobs:
       - name: Testler için yt-dlp (SHA-256 doğrulamalı)
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/yt"
-          curl -sSfL -o "$RUNNER_TEMP/yt/yt-dlp.exe" https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
-          curl -sSfL -o "$RUNNER_TEMP/yt/SUMS" https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
-          want=$(grep ' yt-dlp.exe$' "$RUNNER_TEMP/yt/SUMS" | cut -d' ' -f1)
-          got=$(sha256sum "$RUNNER_TEMP/yt/yt-dlp.exe" | cut -d' ' -f1)
-          test "$want" = "$got"
-          echo "NEXUS_TEST_YTDLP=$RUNNER_TEMP/yt/yt-dlp.exe" >> "$GITHUB_ENV"
-          ffmpeg -version | head -1 || echo "ffmpeg yok: video sitesi testleri atlanacak"
+          set -x
+          d="$(cygpath -u "$RUNNER_TEMP")/yt"
+          mkdir -p "$d"
+          curl -sSfL --retry 3 -o "$d/yt-dlp.exe" https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          curl -sSfL --retry 3 -o "$d/SUMS" https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
+          want=$(tr -d '\r' < "$d/SUMS" | awk '$2=="yt-dlp.exe"{print $1}')
+          got=$(sha256sum "$d/yt-dlp.exe" | awk '{print $1}')
+          echo "beklenen=$want alinan=$got"
+          [ -n "$want" ] && [ "$want" = "$got" ]
+          echo "NEXUS_TEST_YTDLP=$(cygpath -w "$d/yt-dlp.exe")" >> "$GITHUB_ENV"
+          if command -v ffmpeg >/dev/null; then ffmpeg -hide_banner -version | head -n 1 || true; else echo "ffmpeg yok: video sitesi testleri atlanacak"; fi
       - name: Rust testleri
         run: cargo test --workspace
       - name: Arayüz bağımlılıkları
