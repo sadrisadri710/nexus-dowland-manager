@@ -15,7 +15,7 @@ use std::time::Duration;
 use percent_encoding::percent_decode_str;
 use suppaftp::tokio::{AsyncFtpStream, AsyncRustlsConnector, AsyncRustlsFtpStream, ImplAsyncFtpStream, TokioTlsStream};
 use suppaftp::types::FileType;
-use suppaftp::FtpError;
+use suppaftp::{FtpError, Mode};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use super::job::{JobCtx, SegState};
@@ -118,6 +118,18 @@ fn addr(t: &Target) -> String {
     format!("{}:{}", t.host, t.port)
 }
 
+/// Sunucu adresini çözer; IPv4 adresi varsa onu tercih eder (PASV her sunucuda çalışır).
+/// Yalnızca IPv6 varsa EPSV kullanılır: PASV IPv6'da tanımsızdır ve sunucular bağlantıyı keser.
+async fn resolve(t: &Target, to: Duration) -> Result<(std::net::SocketAddr, Mode)> {
+    let addrs: Vec<std::net::SocketAddr> = match tokio::time::timeout(to, tokio::net::lookup_host(addr(t))).await {
+        Ok(Ok(a)) => a.collect(),
+        Ok(Err(e)) => return Err(NexusError::Network(format!("FTP sunucusu adı çözülemedi: {e}"))),
+        Err(_) => return Err(NexusError::Network("FTP sunucusu adı zamanında çözülemedi".into())),
+    };
+    let a = addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).copied().ok_or_else(|| NexusError::Network("FTP sunucusunun adresi bulunamadı".into()))?;
+    Ok((a, if a.is_ipv6() { Mode::ExtendedPassive } else { Mode::Passive }))
+}
+
 // ---------------- bilgi alma ----------------
 
 async fn probe_session<T: TokioTlsStream + Send>(mut ftp: ImplAsyncFtpStream<T>, t: &Target, raw: &str, to: Duration) -> Result<ProbeResult> {
@@ -155,11 +167,15 @@ async fn probe_session<T: TokioTlsStream + Send>(mut ftp: ImplAsyncFtpStream<T>,
 pub async fn probe(raw: &str, to: Duration) -> Result<ProbeResult> {
     let t = target(raw)?;
     if t.secure {
-        let ftp = timed(to, AsyncRustlsFtpStream::connect(addr(&t))).await?;
+        let (sa, mode) = resolve(&t, to).await?;
+        let mut ftp = timed(to, AsyncRustlsFtpStream::connect(sa)).await?;
+        ftp.set_mode(mode);
         let ftp = timed(to, ftp.into_secure(tls_connector()?, &t.host)).await?;
         probe_session(login(ftp, &t, to).await?, &t, raw, to).await
     } else {
-        let ftp = timed(to, AsyncFtpStream::connect(addr(&t))).await?;
+        let (sa, mode) = resolve(&t, to).await?;
+        let mut ftp = timed(to, AsyncFtpStream::connect(sa)).await?;
+        ftp.set_mode(mode);
         probe_session(login(ftp, &t, to).await?, &t, raw, to).await
     }
 }
@@ -250,11 +266,15 @@ pub async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, s
     let t = target(url)?;
     let to = ctx.cfg.timeout;
     if t.secure {
-        let ftp = timed(to, AsyncRustlsFtpStream::connect(addr(&t))).await?;
+        let (sa, mode) = resolve(&t, to).await?;
+        let mut ftp = timed(to, AsyncRustlsFtpStream::connect(sa)).await?;
+        ftp.set_mode(mode);
         let ftp = timed(to, ftp.into_secure(tls_connector()?, &t.host)).await?;
         fetch_session(login(ftp, &t, to).await?, &t, ctx, d, part, seg, to).await
     } else {
-        let ftp = timed(to, AsyncFtpStream::connect(addr(&t))).await?;
+        let (sa, mode) = resolve(&t, to).await?;
+        let mut ftp = timed(to, AsyncFtpStream::connect(sa)).await?;
+        ftp.set_mode(mode);
         fetch_session(login(ftp, &t, to).await?, &t, ctx, d, part, seg, to).await
     }
 }

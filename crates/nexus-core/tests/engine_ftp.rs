@@ -26,6 +26,7 @@ struct Opts {
 }
 
 async fn client(s: TcpStream, body: Arc<Vec<u8>>, st: Arc<Stats>, o: Opts) {
+    let local = s.local_addr().unwrap();
     let (r, mut w) = s.into_split();
     let mut lines = BufReader::new(r).lines();
     let _ = w.write_all(b"220 Nexus test FTP\r\n").await;
@@ -49,6 +50,14 @@ async fn client(s: TcpStream, body: Arc<Vec<u8>>, st: Arc<Stats>, o: Opts) {
                     if offset > 0 { st.rest_nonzero.fetch_add(1, Ordering::SeqCst); }
                     format!("350 {offset}\r\n")
                 }
+            }
+            // Gerçek sunucular gibi: IPv6 denetim bağlantısında PASV gelirse bağlantıyı keser.
+            "PASV" if local.is_ipv6() => return,
+            "EPSV" => {
+                let l = TcpListener::bind(std::net::SocketAddr::new(local.ip(), 0)).await.unwrap();
+                let p = l.local_addr().unwrap().port();
+                pasv = Some(l);
+                format!("229 Genisletilmis pasif (|||{p}|)\r\n")
             }
             "PASV" => {
                 let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -84,8 +93,13 @@ async fn client(s: TcpStream, body: Arc<Vec<u8>>, st: Arc<Stats>, o: Opts) {
 }
 
 async fn server(body: Arc<Vec<u8>>, o: Opts) -> (String, Arc<Stats>) {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    server_on("127.0.0.1", body, o).await
+}
+
+async fn server_on(ip: &str, body: Arc<Vec<u8>>, o: Opts) -> (String, Arc<Stats>) {
+    let l = TcpListener::bind((ip, 0)).await.unwrap();
     let port = l.local_addr().unwrap().port();
+    let host = if ip.contains(':') { format!("[{ip}]") } else { ip.to_string() };
     let st = Arc::new(Stats::default());
     let st2 = st.clone();
     tokio::spawn(async move {
@@ -94,7 +108,7 @@ async fn server(body: Arc<Vec<u8>>, o: Opts) -> (String, Arc<Stats>) {
             tokio::spawn(client(s, body.clone(), st2.clone(), o));
         }
     });
-    (format!("127.0.0.1:{port}"), st)
+    (format!("{host}:{port}"), st)
 }
 
 fn data(n: usize) -> Arc<Vec<u8>> {
@@ -171,4 +185,20 @@ async fn ftp_wrong_password_is_reported_in_turkish() {
     let m = e.user_message();
     assert!(m.contains("oturum açma reddedildi"), "{m}");
     assert!(!m.contains("yanlis"), "parola mesajda görünmemeli: {m}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ftp_over_ipv6_uses_epsv() {
+    if std::net::TcpListener::bind("[::1]:0").is_err() {
+        eprintln!("IPv6 yok, test atlandı");
+        return;
+    }
+    let body = data(2 * 1024 * 1024 + 9);
+    let (addr, _) = server_on("::1", body.clone(), Opts { rest: true, need_pass: false }).await;
+    let dir = tempfile::tempdir().unwrap();
+    let eng = engine(dir.path());
+    let d = eng.add(new(format!("ftp://{addr}/v6.zip"))).await.unwrap();
+    let d = wait(&eng, &d.id, 60).await;
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
 }
