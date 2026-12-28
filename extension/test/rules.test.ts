@@ -106,3 +106,12 @@ test("YouTube oynatıcı biçimlerinden kalite listesi", () => {
   assert.equal(q[0].size, 1100); // H.264 tercih edilir + m4a ses
   assert.equal(q[2].size, 100);
 });
+
+test("Uzantısız bağlantı: türden uzantı ya da ad beklenir", () => {
+  const s = { ...DEFAULT_SETTINGS };
+  assert.equal(shouldCapture(s, { url: "https://ornek.com/indir?id=5", mime: "application/zip" }).capture, true);
+  const d = shouldCapture(s, { url: "https://ornek.com/indir?id=5", mime: "application/octet-stream" });
+  assert.equal(d.capture, false);
+  assert.equal(!d.capture && d.waitForName, true);
+  assert.equal(shouldCapture(s, { url: "https://ornek.com/indir?id=5", filename: "/tmp/rapor.zip" }).capture, true);
+});

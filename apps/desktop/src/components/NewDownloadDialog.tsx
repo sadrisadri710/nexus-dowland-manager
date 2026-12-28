@@ -45,7 +45,8 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
     mimeType: external.mime ?? null, etag: null, lastModified: null, headers: [],
   } : null;
   const [info, setInfo] = useState<ProbeResult | null>(browserInfo);
-  const [probing, setProbing] = useState(false);
+  // Tarayıcıdan gelen dosyada yoklama hemen başlar; ilk karede "Range yok" uyarısı görünmesin.
+  const [probing, setProbing] = useState(!!external && !external.mediaKind);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [fileName, setFileName] = useState(external?.fileName ?? "");
   // Kullanıcı adı elle değiştirmediyse sunucunun verdiği ad (Content-Disposition) tarayıcının tahmininin yerine geçer.

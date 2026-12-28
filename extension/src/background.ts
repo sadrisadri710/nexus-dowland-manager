@@ -57,6 +57,18 @@ async function askUser(item: chrome.downloads.DownloadItem): Promise<"nexus" | "
   });
 }
 
+/** Chrome indirmenin adını belirleyince (sunucunun Content-Disposition'ı dahil) döndürür. */
+async function waitForFilename(id: number, timeoutMs: number): Promise<string | null> {
+  const [cur] = await chrome.downloads.search({ id });
+  if (cur?.filename) return cur.filename;
+  return new Promise((resolve) => {
+    const done = (v: string | null) => { chrome.downloads.onChanged.removeListener(on); clearTimeout(t); resolve(v); };
+    const on = (d: chrome.downloads.DownloadDelta) => { if (d.id === id && d.filename?.current) done(d.filename.current); };
+    const t = setTimeout(() => done(null), timeoutMs);
+    chrome.downloads.onChanged.addListener(on);
+  });
+}
+
 /** Adresin son yol parçası, anlamlı bir uzantısı varsa (ör. dosya.zip). */
 function nameFromUrl(u: string): string | null {
   try {
@@ -72,10 +84,20 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (passThrough.delete(url) || item.state !== "in_progress") return;
   if (consumeBypass(item.url, item.finalUrl)) return;
   const s = await loadSettings();
-  const decision = shouldCapture(s, {
+  const input = {
     url: item.url, finalUrl: item.finalUrl, filename: item.filename, mime: item.mime,
     fileSize: item.totalBytes > 0 ? item.totalBytes : item.fileSize, pageUrl: item.referrer,
-  });
+  };
+  let decision = shouldCapture(s, input);
+  if (!decision.capture && decision.waitForName) {
+    // Adı yalnız Content-Disposition'da olan bağlantılar (ör. /indir?id=5): Chrome adı belirleyince
+    // yeniden karar ver; yakalanmazsa indirme Chrome'da sürer.
+    // Duraklatılmış indirmede Chrome adı belirlemiyor; ad genelde birkaç ms içinde gelir.
+    const name = await waitForFilename(item.id, 3000);
+    decision = name ? shouldCapture(s, { ...input, filename: name }) : decision;
+    if (!decision.capture) return;
+    item = { ...item, filename: name ?? item.filename };
+  }
   if (!decision.capture) return;
 
   // Karar verilirken Chrome'un veri indirmesini durdur.

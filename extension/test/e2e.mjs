@@ -50,9 +50,15 @@ const zip = Buffer.alloc(200 * 1024, 7);
 const server = http.createServer((req, res) => {
   if (req.url === "/") {
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a> <a id="dl2" href="/files/ozel.zip">ozel</a><video id="v" src="/media/klip.mp4" muted></video></body></html>`);
+    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a> <a id="dl2" href="/files/ozel.zip">ozel</a> <a id="dl3" href="/indir?id=5">uzantisiz</a><video id="v" src="/media/klip.mp4" muted></video></body></html>`);
   } else if (req.url === "/files/rapor.zip" || req.url === "/files/ozel.zip") {
     res.setHeader("content-type", "application/zip");
+    res.setHeader("content-length", zip.length);
+    res.end(zip);
+  } else if (req.url === "/indir?id=5") {
+    // Adı yalnız Content-Disposition'da, türü genel olan bağlantı.
+    res.setHeader("content-type", "application/octet-stream");
+    res.setHeader("content-disposition", 'attachment; filename="yillik-rapor.zip"');
     res.setHeader("content-length", zip.length);
     res.end(zip);
   } else if (req.url?.startsWith("/media/klip.mp4")) {
@@ -93,6 +99,10 @@ try {
   const dlDir = path.join(os.homedir(), "Downloads");
   const leaked = fs.existsSync(path.join(dlDir, "rapor.zip"));
   check("Chrome dosyayı ayrıca indirmedi", !leaked);
+  await page.click("#dl3");
+  await sleep(3000);
+  const cd = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((m) => m.type === "add" && m.url?.endsWith("/indir?id=5"));
+  check("Uzantısız bağlantı (ad Content-Disposition'da) yakalandı", !!cd && cd.fileName === "yillik-rapor.zip", JSON.stringify(cd ?? null));
 
   // Alt + tıklama: yakalanmamalı, Chrome kendisi indirmeli.
   await page.keyboard.down("Alt");

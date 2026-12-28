@@ -77,7 +77,21 @@ export interface CaptureInput {
   pageUrl?: string;
 }
 
-export type CaptureDecision = { capture: true } | { capture: false; reason: string };
+export type CaptureDecision = { capture: true } | { capture: false; reason: string; waitForName?: boolean };
+
+/** Adı/uzantısı olmayan bağlantılarda (ör. /indir?id=5) sunucunun bildirdiği türden uzantı. */
+const MIME_EXT: Record<string, string> = {
+  "application/zip": "zip", "application/x-zip-compressed": "zip", "application/x-rar-compressed": "rar", "application/vnd.rar": "rar",
+  "application/x-7z-compressed": "7z", "application/gzip": "gz", "application/x-gzip": "gz", "application/x-tar": "tar",
+  "application/x-msdownload": "exe", "application/vnd.microsoft.portable-executable": "exe", "application/x-msi": "msi",
+  "application/x-ms-installer": "msi", "application/pdf": "pdf", "application/x-iso9660-image": "iso", "application/x-apple-diskimage": "dmg",
+  "application/vnd.android.package-archive": "apk", "video/mp4": "mp4", "video/x-matroska": "mkv", "video/webm": "webm",
+  "audio/mpeg": "mp3", "audio/flac": "flac", "audio/x-flac": "flac",
+};
+export function extFromMime(mime: string | undefined | null): string | null {
+  if (!mime) return null;
+  return MIME_EXT[mime.split(";")[0].trim().toLowerCase()] ?? null;
+}
 
 export function shouldCapture(s: ExtSettings, d: CaptureInput): CaptureDecision {
   if (!s.captureEnabled || !s.redirectChromeDownloads) return { capture: false, reason: "yakalama kapalı" };
@@ -88,8 +102,9 @@ export function shouldCapture(s: ExtSettings, d: CaptureInput): CaptureDecision 
   if (hosts.some((h) => s.excludedSites.some((p) => hostMatches(h, p)))) return { capture: false, reason: "site hariç tutuldu" };
   const forced = hosts.some((h) => s.forcedSites.some((p) => hostMatches(h, p)));
   if (forced) return { capture: true };
-  const ext = extensionOf(d.filename || "") ?? extensionOf(u.href);
-  if (!ext || !s.captureExtensions.includes(ext)) return { capture: false, reason: `uzantı listede değil (${ext ?? "yok"})` };
+  const ext = extensionOf(d.filename || "") ?? extensionOf(u.href) ?? extFromMime(d.mime);
+  if (!ext) return { capture: false, reason: "uzantı yok", waitForName: !d.filename };
+  if (!s.captureExtensions.includes(ext)) return { capture: false, reason: `uzantı listede değil (${ext})` };
   if (s.minSizeKb > 0 && d.fileSize && d.fileSize > 0 && d.fileSize < s.minSizeKb * 1024) return { capture: false, reason: "dosya çok küçük" };
   return { capture: true };
 }
