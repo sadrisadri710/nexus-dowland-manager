@@ -48,6 +48,8 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [fileName, setFileName] = useState(external?.fileName ?? "");
+  // Kullanıcı adı elle değiştirmediyse sunucunun verdiği ad (Content-Disposition) tarayıcının tahmininin yerine geçer.
+  const nameEdited = useRef(false);
   const isHls = external?.mediaKind === "hls" || external?.mediaKind === "dash";
   const isDash = external?.mediaKind === "dash";
   const [saveDir, setSaveDir] = useState("");
@@ -104,7 +106,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
     const t = setTimeout(async () => {
       try {
         const r = await api.probe(u, external?.token, external?.referrer);
-        if (my === seq.current) { setInfo(r); setFileName((f) => f || r.fileName); }
+        if (my === seq.current) { setInfo(r); setFileName((f) => (nameEdited.current ? f : r.fileName || f)); }
       } catch (e) {
         if (my === seq.current) setProbeError((e as Error).message);
       } finally {
@@ -174,7 +176,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
       {isWebPage && <div className="my-1 flex items-center gap-2 text-[12px]"><span className="muted">Bu adres bir web sayfası.</span>
         <button className="btn btn-ghost text-[12px]" onClick={() => setSiteMode(true)}><Film size={13} /> Sayfadaki videoyu bul</button></div>}
       </>}
-      <Field label="Dosya adı"><input className="field" value={fileName} onChange={(e) => setFileName(e.target.value)} placeholder="Sunucudan alınacak" /></Field>
+      <Field label="Dosya adı"><input className="field" value={fileName} onChange={(e) => { nameEdited.current = true; setFileName(e.target.value); }} placeholder="Sunucudan alınacak" /></Field>
       <Field label="Kaydedilecek klasör" hint={settings.download.useCategoryFolders ? "Boş bırakılırsa dosya türüne göre kategori klasörü seçilir." : undefined}>
         <div className="flex gap-2">
           <input className="field" value={saveDir} onChange={(e) => setSaveDir(e.target.value)} placeholder="Otomatik" />
@@ -182,7 +184,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         </div>
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Bağlantı sayısı" hint={info && !info.resumable ? "Sunucu Range desteklemediği için 1 bağlantı kullanılacak." : undefined}>
+        <Field label="Bağlantı sayısı" hint={info && !probing && !info.resumable ? "Sunucu Range desteklemediği için 1 bağlantı kullanılacak." : undefined}>
           <select className="field" value={connections} onChange={(e) => setConnections(+e.target.value)}>
             {[1, 2, 4, 8, 16, 32].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>

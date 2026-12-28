@@ -57,6 +57,16 @@ async function askUser(item: chrome.downloads.DownloadItem): Promise<"nexus" | "
   });
 }
 
+/** Adresin son yol parçası, anlamlı bir uzantısı varsa (ör. dosya.zip). */
+function nameFromUrl(u: string): string | null {
+  try {
+    const last = decodeURIComponent(new URL(u).pathname.split("/").pop() || "");
+    return /\.[a-z0-9]{1,6}$/i.test(last) ? last : null;
+  } catch {
+    return null;
+  }
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (passThrough.delete(url) || item.state !== "in_progress") return;
@@ -78,7 +88,9 @@ chrome.downloads.onCreated.addListener(async (item) => {
     return;
   }
   try {
-    const name = item.filename ? item.filename.split(/[\\/]/).pop() : null;
+    // onCreated anında Chrome adı henüz belirlememiş olabilir: duraklatma sonrası güncel ad, yoksa adresin son parçası.
+    const full = now.filename || item.filename;
+    const name = full ? full.split(/[\\/]/).pop() || null : nameFromUrl(url);
     const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : null;
     const r = await sendToApp({ url, fileName: name, referrer: item.referrer || null, source: "browser", interactive: !s.autoDownload, fileSize: size, mime: item.mime || null });
     if (r.type === "error") throw new Error(r.message);
