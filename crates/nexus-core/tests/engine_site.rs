@@ -169,6 +169,13 @@ async fn pause_and_resume_site_download() {
     assert!(t.elapsed() < Duration::from_secs(3), "duraklatma {:?} sürdü", t.elapsed());
     let paused = e.eng.db().get_download(&d.id).unwrap();
     assert!(paused.downloaded > 0, "duraklatmada ilerleme kaydedilmeli");
+    // Duraklatınca arka planda indirme sürmemeli (yt-dlp alt süreçleri de durmalı).
+    let work = e.root.join("data/temp").join(format!("{}.site", d.id));
+    let size = |w: &Path| -> u64 { std::fs::read_dir(w).map(|r| r.filter_map(|e| e.ok()).map(|e| e.metadata().map(|m| m.len()).unwrap_or(0)).sum()).unwrap_or(0) };
+    let before = size(&work);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(size(&work), before, "duraklatmadan sonra veri inmeye devam etti");
+    assert!(before < std::fs::metadata(e.root.join("src/klip.mp4")).unwrap().len(), "duraklatma dosya bitmeden olmalı");
     e.eng.start(&d.id).unwrap();
     wait(&e.eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 120).await;
     let d = e.eng.db().get_download(&d.id).unwrap();

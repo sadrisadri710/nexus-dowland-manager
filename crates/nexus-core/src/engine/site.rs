@@ -198,8 +198,8 @@ pub fn format_args(quality: &str) -> Vec<String> {
     let v = |s: &str| s.to_string();
     match quality {
         "audio" => vec![v("-f"), v("ba[ext=m4a]/ba/b")],
-        "best" => vec![v("-f"), v("bv*+ba/b"), v("-S"), v("res,ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
-        h => vec![v("-f"), v("bv*+ba/b"), v("-S"), format!("res:{h},ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
+        "best" => vec![v("-f"), v("bv*+ba/b"), v("-S"), v("res,vcodec:h264,ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
+        h => vec![v("-f"), v("bv*+ba/b"), v("-S"), format!("res:{h},vcodec:h264,ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
     }
 }
 
@@ -408,7 +408,10 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
 
 async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Download, tools: &Resolved, args: &[String], work: &Path) -> Result<Outcome> {
     let id = id.to_string();
-    let mut child = command(&tools.ytdlp)
+    let mut cmd = command(&tools.ytdlp);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd
         .args(args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -460,9 +463,8 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
         }
     };
     if cancelled {
-        let _ = child.start_kill();
-        let _ = child.wait().await;
-        let _ = err_task.await;
+        kill_tree(&mut child).await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), err_task).await;
         let got = seg.downloaded.load(Ordering::Acquire);
         ctx.db.set_progress(&id, got)?;
         let reason = if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause };
@@ -505,6 +507,31 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
     ctx.db.update_download(d)?;
     ctx.db.add_history(&id, "completed", Some(&target.display().to_string()), size)?;
     Ok(Outcome::Completed(d.clone()))
+}
+
+/// yt-dlp.exe (PyInstaller) asıl işi bir alt süreçte yapar; birleştirmede ffmpeg de
+/// çalışır. Yalnızca ana süreci öldürmek indirmeyi durdurmaz, bu yüzden tüm ağaç öldürülür.
+async fn kill_tree(child: &mut tokio::process::Child) {
+    if let Some(pid) = child.id() {
+        #[cfg(windows)]
+        {
+            let taskkill = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+                .join("System32")
+                .join("taskkill.exe");
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                command(&taskkill).args(["/T", "/F", "/PID", &pid.to_string()]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status(),
+            )
+            .await;
+        }
+        #[cfg(unix)]
+        {
+            // Süreç kendi grubunu yönetir (spawn'da process_group(0)); grubun tamamına SIGKILL.
+            let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
+        }
+    }
+    let _ = child.start_kill();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(10), child.wait()).await;
 }
 
 fn largest_file(dir: &Path) -> Option<PathBuf> {
