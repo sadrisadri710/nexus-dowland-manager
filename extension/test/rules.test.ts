@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canonicalVideoPage, DEFAULT_SETTINGS, extensionOf, hostMatches, isStreamFragmentHost, isVideoSite, isYouTubeVideoPage, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "../src/rules.ts";
+import { canonicalVideoPage, DEFAULT_SETTINGS, extensionOf, hostMatches, isStreamFragmentHost, isVideoSite, isYouTubeVideoPage, mediaKindFrom, parseM3u8, parseMpd, qualitiesFromPlayer, shouldCapture, urlFromSelection, validUrl } from "../src/rules.ts";
 
 test("URL doğrulama", () => {
   assert.ok(validUrl("https://ornek.com/a.zip"));
@@ -91,4 +91,18 @@ test("video siteleri ve YouTube video sayfaları", () => {
 test("youtu.be adresi youtube.com izleme sayfasına çevrilir", () => {
   assert.equal(canonicalVideoPage("https://youtu.be/abc123?t=42"), "https://www.youtube.com/watch?v=abc123&t=42");
   assert.equal(canonicalVideoPage("https://www.youtube.com/watch?v=x"), "https://www.youtube.com/watch?v=x");
+});
+
+test("YouTube oynatıcı biçimlerinden kalite listesi", () => {
+  const q = qualitiesFromPlayer([
+    { height: 1080, mimeType: 'video/mp4; codecs="avc1.640028"', contentLength: "1000" },
+    { height: 1080, mimeType: 'video/webm; codecs="vp9"', contentLength: "800" },
+    { height: 720, mimeType: 'video/webm; codecs="vp9"', contentLength: "500" },
+    { mimeType: 'audio/mp4; codecs="mp4a.40.2"', contentLength: "100", bitrate: 128000 },
+    { mimeType: 'audio/webm; codecs="opus"', contentLength: "90", bitrate: 160000 },
+  ]);
+  assert.deepEqual(q.map((x) => x.id), ["1080", "720", "audio"]);
+  assert.equal(q[0].label, "1080p (Full HD)");
+  assert.equal(q[0].size, 1100); // H.264 tercih edilir + m4a ses
+  assert.equal(q[2].size, 100);
 });

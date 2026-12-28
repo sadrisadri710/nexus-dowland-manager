@@ -353,6 +353,10 @@ impl Engine {
         keys.iter().filter_map(|k| c.get(k)).filter(|v| v.at.elapsed() < super::site::INFO_TTL).find_map(|v| v.cell.get().and_then(|r| r.as_ref().ok()).map(|(_, raw)| raw.clone()))
     }
 
+    pub fn tool_busy(&self) -> Option<String> {
+        self.tools.busy()
+    }
+
     pub async fn tool_status(&self) -> super::tools::ToolStatus {
         self.tools.status(&self.settings().video_sites).await
     }

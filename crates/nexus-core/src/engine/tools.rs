@@ -119,6 +119,11 @@ impl Tools {
         &self.dir
     }
 
+    /// Şu an süren kurulum/güncelleme iletisi (süreç başlatmaz; pencere sık sorabilir).
+    pub fn busy(&self) -> Option<String> {
+        self.busy.lock().unwrap().clone()
+    }
+
     fn set_busy(&self, m: Option<&str>) {
         *self.busy.lock().unwrap() = m.map(str::to_string);
     }

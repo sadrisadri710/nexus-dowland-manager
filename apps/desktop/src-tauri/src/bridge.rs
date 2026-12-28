@@ -19,6 +19,11 @@ pub struct ExternalAdd {
     pub source: String,
     pub media_kind: Option<String>,
     pub start_paused: bool,
+    /// Tarayıcının zaten bildiği boyut ve tür: pencere sunucuya sormadan hemen gösterir.
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub mime: Option<String>,
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -74,6 +79,8 @@ async fn handle(app: AppHandle, msg: Value) -> Value {
                 let ev = ExternalAdd {
                     token: token.clone(), url: req.url.clone(), file_name: req.file_name.clone(), referrer: req.referrer.clone(),
                     source: req.source.clone(), media_kind: req.media_kind.clone(), start_paused: req.start_paused,
+                    file_size: msg.get("fileSize").and_then(|v| v.as_u64()).filter(|v| *v > 0),
+                    mime: s(&msg, "mime"),
                 };
                 st.pending.lock().unwrap().insert(token, req);
                 crate::show_main(&app);

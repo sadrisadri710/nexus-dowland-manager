@@ -373,6 +373,7 @@ pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAd
     state.pending.lock().unwrap().iter().map(|(token, r)| crate::bridge::ExternalAdd {
         token: token.clone(), url: r.url.clone(), file_name: r.file_name.clone(), referrer: r.referrer.clone(),
         source: r.source.clone(), media_kind: r.media_kind.clone(), start_paused: r.start_paused,
+        file_size: None, mime: None,
     }).collect()
 }
 
@@ -415,6 +416,11 @@ pub async fn site_info(state: State<'_, AppState>, url: String, token: Option<St
     // Uzantıdan gelen istekte tarayıcı oturumu (izin verildiyse motor kullanır).
     let cookies = token.and_then(|t| state.pending.lock().unwrap().get(&t).and_then(|p| p.cookies.clone()));
     engine.site_info(&url, cookies.as_deref()).await.map_err(ui)
+}
+
+#[tauri::command]
+pub fn tool_busy(state: State<AppState>) -> Option<String> {
+    state.engine.tool_busy()
 }
 
 #[tauri::command]

@@ -2,7 +2,7 @@
 
 import { NativeClient } from "./native.ts";
 import type { AddRequest, HostResponse, StatusResponse } from "./protocol.ts";
-import { canonicalVideoPage, extensionOf, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
+import { qualitiesFromPlayer, type InstantQuality, type PlayerFormat, canonicalVideoPage, extensionOf, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
 import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
 
 declare const __PRODUCT__: string;
@@ -79,7 +79,8 @@ chrome.downloads.onCreated.addListener(async (item) => {
   }
   try {
     const name = item.filename ? item.filename.split(/[\\/]/).pop() : null;
-    const r = await sendToApp({ url, fileName: name, referrer: item.referrer || null, source: "browser", interactive: !s.autoDownload });
+    const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : null;
+    const r = await sendToApp({ url, fileName: name, referrer: item.referrer || null, source: "browser", interactive: !s.autoDownload, fileSize: size, mime: item.mime || null });
     if (r.type === "error") throw new Error(r.message);
     await chrome.downloads.cancel(item.id).catch(() => {});
     await chrome.downloads.erase({ id: item.id }).catch(() => {});
@@ -210,6 +211,32 @@ async function prefetchPage(pageUrl: string) {
   }
 }
 
+/** YouTube sayfasının oynatıcısından başlık ve biçimleri okur (anında). Video, adresteki videoyla aynı değilse boş döner. */
+async function playerQualities(tabId: number, pageUrl: string): Promise<{ title: string; qualities: InstantQuality[] } | null> {
+  const want = new URL(pageUrl).searchParams.get("v") ?? pageUrl.match(/\/shorts\/([\w-]{6,})/)?.[1] ?? null;
+  if (!want) return null;
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: () => {
+        type PR = { videoDetails?: { videoId?: string; title?: string; isLive?: boolean }; streamingData?: { adaptiveFormats?: unknown[]; formats?: unknown[] } };
+        const el = document.querySelector("#movie_player") as unknown as { getPlayerResponse?: () => PR } | null;
+        const pr = el?.getPlayerResponse?.();
+        if (!pr?.videoDetails) return null;
+        const fm = [...(pr.streamingData?.adaptiveFormats ?? []), ...(pr.streamingData?.formats ?? [])] as { height?: number; mimeType?: string; contentLength?: string; bitrate?: number }[];
+        return { id: pr.videoDetails.videoId, title: pr.videoDetails.title, live: !!pr.videoDetails.isLive, formats: fm.map((f) => ({ height: f.height, mimeType: f.mimeType, contentLength: f.contentLength, bitrate: f.bitrate })) };
+      },
+    });
+    const r = res?.result as { id?: string; title?: string; live?: boolean; formats: PlayerFormat[] } | null;
+    if (!r || r.id !== want || r.live) return null;
+    const qualities = qualitiesFromPlayer(r.formats);
+    return qualities.length ? { title: r.title ?? "", qualities } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Sayfadaki kalite menüsü için bilgiyi uygulamadan alır; hazırlanıyorsa kısa aralıklarla yeniden sorar. */
 async function siteQualities(pageUrl: string): Promise<{ ok: boolean; error?: string; qualities?: unknown[]; fileStem?: string }> {
   const url = canonicalVideoPage(pageUrl);
@@ -337,6 +364,12 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
       case "site-qualities": {
         const page = validUrl(msg.url)?.href;
         if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
+        // YouTube: kaliteler oynatıcıdan anında; uygulama arka planda hazırlansın (indirme hemen başlasın).
+        const instant = sender.tab?.id !== undefined ? await playerQualities(sender.tab.id, page) : null;
+        if (instant) {
+          void prefetchPage(page);
+          return { ok: true, qualities: instant.qualities, fileStem: instant.title, instant: true };
+        }
         return siteQualities(page);
       }
       case "prefetch-page": {

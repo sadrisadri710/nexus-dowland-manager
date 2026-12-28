@@ -39,7 +39,12 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   external?: ExternalAdd | null;
 }) {
   const [url, setUrl] = useState(initialUrl);
-  const [info, setInfo] = useState<ProbeResult | null>(null);
+  // Tarayıcıdan gelen istekte ad/boyut/tür hemen gösterilir; sunucu yoklaması arkada doğrular.
+  const browserInfo: ProbeResult | null = external && (external.fileSize || external.mime) ? {
+    url: initialUrl, finalUrl: initialUrl, fileName: external.fileName ?? "", totalSize: external.fileSize ?? null, resumable: false,
+    mimeType: external.mime ?? null, etag: null, lastModified: null, headers: [],
+  } : null;
+  const [info, setInfo] = useState<ProbeResult | null>(browserInfo);
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [fileName, setFileName] = useState(external?.fileName ?? "");
@@ -68,7 +73,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
     const my = ++seq.current;
     setSiteBusy(true);
     // İlk kullanımda araçlar indirilirken ne yapıldığını göster.
-    const poll = setInterval(() => { api.toolStatus().then((t) => setToolMsg(t.busy)).catch(() => {}); }, 1000);
+    const poll = setInterval(() => { api.toolBusy().then(setToolMsg).catch(() => {}); }, 1000);
     const t = setTimeout(async () => {
       try {
         const r = await api.siteInfo(u, external?.token);
@@ -91,7 +96,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   // URL değiştikçe (gecikmeli) sunucudan dosya bilgilerini al.
   useEffect(() => {
     const u = url.trim();
-    setInfo(null); setProbeError(null);
+    setInfo(u === initialUrl ? browserInfo : null); setProbeError(null);
     if (isSitePage(u) && !siteMode && !forceFile) { setSiteMode(true); return; }
     if (!/^(https?|ftps?):\/\/\S+/i.test(u) || isHls || siteMode) return;
     const my = ++seq.current;
@@ -105,7 +110,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
       } finally {
         if (my === seq.current) setProbing(false);
       }
-    }, 400);
+    }, external && u === initialUrl ? 0 : 400);
     return () => clearTimeout(t);
   }, [url, siteMode]);
 
@@ -159,12 +164,12 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
       </>}
       {!siteMode && <>
       <div className="my-2 grid grid-cols-3 gap-3 rounded-xl surface-2 p-3 text-[12px]">
-        <div><div className="muted">Boyut</div><div className="font-semibold">{probing ? "…" : info ? bytes(info.totalSize) : "—"}</div></div>
+        <div><div className="muted">Boyut</div><div className="font-semibold">{info?.totalSize ? bytes(info.totalSize) : probing ? "…" : info ? bytes(info.totalSize) : "—"}</div></div>
         <div><div className="muted">Tür</div><div className="font-semibold">{info ? `${fileType(info.fileName)}${info.mimeType ? ` · ${info.mimeType}` : ""}` : "—"}</div></div>
-        <div><div className="muted">Devam ettirme</div><div className="font-semibold">{info ? (info.resumable ? <span className="text-ok">Destekleniyor</span> : <span className="text-wait">Desteklenmiyor (tek bağlantı)</span>) : "—"}</div></div>
+        <div><div className="muted">Devam ettirme</div><div className="font-semibold">{probing ? "…" : info ? (info.resumable ? <span className="text-ok">Destekleniyor</span> : <span className="text-wait">Desteklenmiyor (tek bağlantı)</span>) : "—"}</div></div>
       </div>
       {isHls && <div className="mb-2 text-[12px] muted">Akış parçaları indirilip tek dosyada birleştirilecek{isDash ? " (en yüksek kalitedeki görüntü ve ses)" : ""}. Toplam boyut indirme sırasında tahmin edilir.</div>}
-      {probing && <div className="flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> Dosya bilgileri alınıyor…</div>}
+      {probing && !info && <div className="flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> Dosya bilgileri alınıyor…</div>}
       {probeError && <div className="text-[12px] text-wait">Bilgi alınamadı: {probeError}. Yine de eklenebilir.</div>}
       {isWebPage && <div className="my-1 flex items-center gap-2 text-[12px]"><span className="muted">Bu adres bir web sayfası.</span>
         <button className="btn btn-ghost text-[12px]" onClick={() => setSiteMode(true)}><Film size={13} /> Sayfadaki videoyu bul</button></div>}

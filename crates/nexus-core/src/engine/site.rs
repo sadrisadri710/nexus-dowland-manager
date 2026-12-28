@@ -319,7 +319,33 @@ pub async fn info(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<
 /// Bilgiyle birlikte yt-dlp'nin ham JSON çıktısını da döndürür; indirme bunu `--load-info-json`
 /// ile yeniden kullanıp sayfayı ikinci kez çözümlemekten kurtulur.
 pub async fn info_raw(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path) -> Result<(SiteInfo, String)> {
+    // YouTube, oturumsuz: hafif istemciyle (ölçüm: ~1,9 sn yerine ~4 sn) dene; olmazsa varsayılana dön.
+    if cookies.is_none() && is_youtube(url) {
+        match info_once(t, url, proxy, None, temp_dir, Some(FAST_YT_ARGS)).await {
+            Ok((i, raw)) if i.qualities.iter().any(|q| q.height.unwrap_or(0) >= 720) => return Ok((i, raw)),
+            Ok(_) => tracing::info!("hızlı YouTube istemcisi az biçim verdi, varsayılana dönülüyor"),
+            Err(e) => tracing::info!("hızlı YouTube istemcisi başarısız, varsayılana dönülüyor: {e}"),
+        }
+    }
+    info_once(t, url, proxy, cookies, temp_dir, None).await
+}
+
+/// YouTube için hızlı bilgi alma: tek istemci, HLS/DASH bildirimlerini atla.
+const FAST_YT_ARGS: &str = "youtube:player_client=visionos;skip=hls,dash";
+
+fn is_youtube(url: &str) -> bool {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+        .is_some_and(|h| h == "youtu.be" || h == "youtube.com" || h.ends_with(".youtube.com"))
+}
+
+async fn info_once(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path, extractor_args: Option<&str>) -> Result<(SiteInfo, String)> {
     let mut args = common_args(t, proxy);
+    if let Some(x) = extractor_args {
+        args.push("--extractor-args".into());
+        args.push(x.into());
+    }
     let jar = match cookies.and_then(|c| netscape_cookies(c, url)) {
         Some(text) => {
             tokio::fs::create_dir_all(temp_dir).await?;

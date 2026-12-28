@@ -214,3 +214,34 @@ export function parseMpd(xml: string): DashInfo {
   }));
   return { drm, representations };
 }
+
+/** YouTube oynatıcısının verdiği biçimlerden (getPlayerResponse) kalite listesi; IDM gibi anında gösterilir. */
+export type PlayerFormat = { height?: number; mimeType?: string; contentLength?: string; bitrate?: number };
+export type InstantQuality = { id: string; label: string; size: number | null; ext: string };
+
+export function qualityLabel(h: number): string {
+  if (h >= 2160) return `${h}p (4K)`;
+  if (h >= 1440) return `${h}p (2K)`;
+  if (h >= 1080) return `${h}p (Full HD)`;
+  if (h >= 720) return `${h}p (HD)`;
+  return `${h}p`;
+}
+
+export function qualitiesFromPlayer(formats: PlayerFormat[]): InstantQuality[] {
+  const len = (f: PlayerFormat) => Number(f.contentLength) || 0;
+  const audio = formats.filter((f) => f.mimeType?.startsWith("audio/"));
+  const bestAudio = audio.filter((f) => f.mimeType?.includes("mp4")).sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0] ?? audio.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+  const byHeight = new Map<number, number>();
+  for (const f of formats) {
+    if (!f.mimeType?.startsWith("video/") || !f.height) continue;
+    // Uygulama H.264'ü (mp4) tercih eder; boyut tahmini de ondan.
+    const mp4 = f.mimeType.includes("avc1");
+    const cur = byHeight.get(f.height);
+    if (cur === undefined || mp4) byHeight.set(f.height, len(f));
+  }
+  const out: InstantQuality[] = [...byHeight.entries()].sort((a, b) => b[0] - a[0]).map(([h, v]) => ({
+    id: String(h), label: qualityLabel(h), size: v ? v + (bestAudio ? len(bestAudio) : 0) : null, ext: "mp4",
+  }));
+  if (bestAudio) out.push({ id: "audio", label: "Yalnızca ses (m4a)", size: len(bestAudio) || null, ext: "m4a" });
+  return out;
+}

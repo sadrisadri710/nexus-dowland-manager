@@ -21,6 +21,7 @@ export const api = {
   extensionSetup: () => call<ExtensionSetup>("extension_setup"),
   openExtensionsPage: (browser: string) => call<void>("open_extensions_page", { browser }),
   toolStatus: () => call<ToolStatus>("tool_status"),
+  toolBusy: () => call<string | null>("tool_busy"),
   installTools: () => call<void>("install_tools"),
   updateYtdlp: () => call<void>("update_ytdlp"),
   listDownloads: () => call<Download[]>("list_downloads"),
@@ -75,7 +76,7 @@ export function onAfterDone(cb: (action: AfterDone) => void): () => void {
   return () => { p.then((un) => un()); };
 }
 
-export interface ExternalAdd { token: string; url: string; fileName: string | null; referrer: string | null; source: string; mediaKind: string | null; startPaused: boolean; }
+export interface ExternalAdd { token: string; url: string; fileName: string | null; referrer: string | null; source: string; mediaKind: string | null; startPaused: boolean; fileSize?: number | null; mime?: string | null; }
 export function onExternalAdd(cb: (e: ExternalAdd) => void): () => void {
   if (!inTauri) return () => {};
   const p = listen<ExternalAdd>("external-add", (ev) => cb(ev.payload));

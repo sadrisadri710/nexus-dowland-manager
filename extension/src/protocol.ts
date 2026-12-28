@@ -19,6 +19,9 @@ export interface AddRequest {
   interactive?: boolean;
   /** "site": video sitesi sayfası (YouTube vb.); uygulama yt-dlp ile çözer. */
   mediaKind?: "file" | "hls" | "dash" | "site" | `site:${string}` | null;
+  /** Tarayıcının bildiği boyut ve tür (pencere hemen gösterir). */
+  fileSize?: number | null;
+  mime?: string | null;
 }
 
 export type HostRequest =

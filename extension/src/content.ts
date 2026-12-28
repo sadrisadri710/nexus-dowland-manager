@@ -179,20 +179,19 @@ async function updateSiteButton() {
   if (location.href !== lastSiteHref && onVideoSitePage()) {
     lastSiteHref = location.href;
     if (qOpen) closeQualityPanel();
-    if (root?.querySelector(".btn.site")) chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {});
   }
   const want = onVideoSitePage() && (await buttonsAllowed());
   const cur = host ? root.querySelector<HTMLDivElement>(".btn.site") : null;
   if (!want) { cur?.remove(); return; }
   if (cur) return;
-  // Uygulama ad ve kalite bilgisini şimdiden hazırlasın: düğmeye basınca beklenmesin.
-  chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {});
   ensureHost();
   const btn = document.createElement("div");
   btn.className = "btn site";
   btn.title = "Bu sayfadaki videoyu kalite seçerek indir";
   btn.innerHTML = `<span class="ic">${ICON}</span><span class="lbl">Bu videoyu indir</span>`;
   btn.addEventListener("click", () => toggleQualityPanel());
+  // Fare düğmeye gelince uygulama bilgiyi hazırlamaya başlasın (her izlenen videoda değil).
+  btn.addEventListener("mouseenter", () => { chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {}); });
   root.append(btn);
 }
 
