@@ -4,7 +4,6 @@
 import type { MediaItem } from "./storage.ts";
 import { formatBytes, isVideoSite, isYouTubeVideoPage } from "./rules.ts";
 
-/** Chrome Web Mağazası sürümü: mağaza kuralları gereği YouTube'a özel düğme yok. */
 
 const seen = new Set<string>();
 
@@ -56,6 +55,14 @@ const CSS_TEXT = `
   background: linear-gradient(135deg, #22D3C5, #8B5CF6); color: #061021; }
 .go[disabled] { opacity: .45; cursor: not-allowed; }
 .site { right: auto; left: 20px; }
+.qpanel { right: auto; left: 20px; width: 300px; }
+.q { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px;
+  background: #0f1d3d; margin-bottom: 5px; cursor: pointer; }
+.q:hover { background: #16294f; }
+.q .s { color: #8a9bbf; font-size: 11px; }
+.more { color: #8a9bbf; font-size: 12px; padding: 6px 8px; cursor: pointer; text-align: center; }
+.more:hover { color: #e6ecf8; }
+.wait { color: #8a9bbf; padding: 8px 6px; }
 .err { color: #ef4444; font-size: 12px; padding: 4px 6px; }
 select { background: #14254b; color: #e6ecf8; border: 1px solid #1a2b52; border-radius: 6px; margin-right: 6px; }
 `;
@@ -171,6 +178,7 @@ async function updateSiteButton() {
   // YouTube'da başka videoya geçilince düğme kalır ama yeni video için bilgi yeniden hazırlanmalı.
   if (location.href !== lastSiteHref && onVideoSitePage()) {
     lastSiteHref = location.href;
+    if (qOpen) closeQualityPanel();
     if (root?.querySelector(".btn.site")) chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {});
   }
   const want = onVideoSitePage() && (await buttonsAllowed());
@@ -184,14 +192,61 @@ async function updateSiteButton() {
   btn.className = "btn site";
   btn.title = "Bu sayfadaki videoyu kalite seçerek indir";
   btn.innerHTML = `<span class="ic">${ICON}</span><span class="lbl">Bu videoyu indir</span>`;
-  btn.addEventListener("click", async () => {
-    const lbl = btn.querySelector(".lbl")!;
-    lbl.textContent = "Gönderiliyor…";
-    const r = await chrome.runtime.sendMessage({ type: "download-page", url: location.href, title: videoTitle() }).catch((e) => ({ ok: false, error: String(e) }));
-    lbl.textContent = r?.ok ? "Nexus'ta açıldı ✓" : `Hata: ${r?.error ?? "bilinmiyor"}`;
-    setTimeout(() => { lbl.textContent = "Bu videoyu indir"; }, 3000);
-  });
+  btn.addEventListener("click", () => toggleQualityPanel());
   root.append(btn);
+}
+
+// IDM gibi: düğmeye basınca kaliteler sayfada listelenir, seçilen kalite pencere açmadan iner.
+type Quality = { id: string; label: string; size?: number | null };
+let qOpen = false;
+let qSeq = 0;
+function closeQualityPanel() {
+  qOpen = false;
+  qSeq++;
+  root?.querySelector(".qpanel")?.remove();
+}
+async function toggleQualityPanel() {
+  if (qOpen) return closeQualityPanel();
+  qOpen = true;
+  const my = ++qSeq;
+  const page = location.href;
+  const title = videoTitle();
+  const panel = document.createElement("div");
+  panel.className = "panel qpanel";
+  panel.innerHTML = `<div class="h"><span class="tt"></span><span class="x">✕</span></div><div class="body"><div class="wait">Kaliteler hazırlanıyor…</div></div><div class="more">Diğer seçenekler (Nexus'ta aç)…</div>`;
+  panel.querySelector(".tt")!.textContent = title || "Bu video";
+  panel.querySelector(".x")!.addEventListener("click", closeQualityPanel);
+  panel.querySelector(".more")!.addEventListener("click", async () => {
+    closeQualityPanel();
+    const r = await chrome.runtime.sendMessage({ type: "download-page", url: page, title }).catch((e) => ({ ok: false, error: String(e) }));
+    if (!r?.ok) flashSite(`Hata: ${r?.error ?? "bilinmiyor"}`);
+  });
+  root.append(panel);
+  const body = panel.querySelector(".body")!;
+  const r = await chrome.runtime.sendMessage({ type: "site-qualities", url: page }).catch((e) => ({ ok: false, error: String(e) }));
+  if (my !== qSeq) return;
+  if (!r?.ok) { body.innerHTML = `<div class="err"></div>`; body.querySelector(".err")!.textContent = r?.error ?? "Bilgi alınamadı."; return; }
+  body.innerHTML = "";
+  for (const q of r.qualities as Quality[]) {
+    const row = document.createElement("div");
+    row.className = "q";
+    row.innerHTML = `<span class="l"></span><span class="s"></span>`;
+    row.querySelector(".l")!.textContent = q.label;
+    row.querySelector(".s")!.textContent = q.size ? `~${formatBytes(q.size)}` : "";
+    row.addEventListener("click", async () => {
+      closeQualityPanel();
+      flashSite("Gönderiliyor…");
+      const a = await chrome.runtime.sendMessage({ type: "download-page", url: page, title: r.fileStem || title, quality: q.id }).catch((e) => ({ ok: false, error: String(e) }));
+      flashSite(a?.ok ? "İndirme başladı ✓" : `Hata: ${a?.error ?? "bilinmiyor"}`);
+    });
+    body.append(row);
+  }
+}
+function flashSite(text: string) {
+  const lbl = root?.querySelector(".btn.site .lbl");
+  if (!lbl) return;
+  lbl.textContent = text;
+  setTimeout(() => { lbl.textContent = "Bu videoyu indir"; }, 3000);
 }
 
 // Tek sayfa uygulamalarında (YouTube) adres yeniden yüklenmeden değişir.

@@ -28,6 +28,9 @@ while True:
     if t == "hello": r = {"type": "hello", "version": "test"}
     elif t == "status": r = {"type": "status", "active": 2, "queued": 0, "totalSpeed": 1048576, "recent": [{"id": "1", "fileName": "ornek.zip", "status": "downloading", "totalSize": 10, "downloaded": 5}]}
     elif t == "add": r = {"type": "added", "downloadId": "x", "fileName": msg.get("fileName") or "dosya"}
+    elif t == "site_info":
+        n = globals().get("site_n", 0); globals()["site_n"] = n + 1
+        r = {"type": "site_info", "pending": True} if n < 2 else {"type": "site_info", "pending": False, "title": "Deneme", "fileStem": "Deneme", "qualities": [{"id": "1080", "label": "1080p", "size": 1000, "ext": "mp4"}, {"id": "720", "label": "720p", "size": 500, "ext": "mp4"}]}
     else: r = {"type": "ok"}
     r["id"] = msg["id"]
     b = json.dumps(r).encode()
@@ -120,6 +123,13 @@ try {
   await sleep(800);
   const siteSent = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.type === "add" && m.url === yt);
   check("Video sitesi sayfası uygulamaya gönderildi", sr?.ok === true && siteSent?.mediaKind === "site" && siteSent?.interactive === true, JSON.stringify(siteSent ?? sr));
+  // Sayfadaki kalite menüsü (IDM gibi): hazırlanıyorsa bekler, seçilen kalite pencere açmadan iner.
+  const q = await popup.evaluate((u) => chrome.runtime.sendMessage({ type: "site-qualities", url: u }), yt);
+  check("Kaliteler alındı (hazırlanırken beklendi)", q?.ok === true && q.qualities?.length === 2, JSON.stringify(q));
+  const qr = await popup.evaluate((u) => chrome.runtime.sendMessage({ type: "download-page", url: u, title: "Deneme", quality: "720" }), yt);
+  await sleep(800);
+  const direct = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.type === "add" && m.mediaKind === "site:720");
+  check("Seçilen kalite doğrudan indirildi", qr?.ok === true && direct?.interactive === false, JSON.stringify(direct ?? qr));
   await page.bringToFront();
   await page.evaluate(() => document.getElementById("nexus-dm-root") && null);
   await page.screenshot({ path: path.join(work, "page.png") });

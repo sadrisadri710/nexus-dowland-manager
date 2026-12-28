@@ -271,3 +271,21 @@ async fn prefetched_info_is_reused_by_dialog_and_download() {
     assert_eq!(hits(), 1, "indirme sayfayı yeniden çözümlememeli");
     assert_eq!(sha(&Path::new(&d.save_dir).join(&d.file_name)), sha(&e.root.join("src/klip.mp4")));
 }
+
+/// Sayfadaki kalite menüsü köprüyü tıkamadan sorar: önce "hazırlanıyor", sonra bilgi.
+#[tokio::test]
+async fn peek_starts_fetch_and_returns_when_ready() {
+    let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    let e = setup(&yt).await;
+    let page = format!("{}/sayfa.html", e.base);
+    assert!(e.eng.site_info_peek(&page, None).is_none(), "ilk sorguda hazırlanıyor olmalı");
+    let t = std::time::Instant::now();
+    let got = loop {
+        if let Some(r) = e.eng.site_info_peek(&page, None) { break r; }
+        assert!(t.elapsed() < Duration::from_secs(60), "bilgi gelmedi");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let info = got.unwrap();
+    assert!(info.title.starts_with("Deneme Videosu"));
+    assert!(!info.qualities.is_empty());
+}

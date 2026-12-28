@@ -305,6 +305,41 @@ impl Engine {
         });
     }
 
+    /// Beklemeden bakar: bilgi hazırsa döndürür, değilse hazırlamaya başlar ve `None` verir.
+    /// Tarayıcı köprüsü tek hatlı olduğundan uzun süren istekle köprüyü tıkamamak için.
+    pub fn site_info_peek(self: &Arc<Self>, url: &str, cookies: Option<String>) -> Option<std::result::Result<super::site::SiteInfo, String>> {
+        let u = match probe::validate_url(url) {
+            Ok(u) => u,
+            Err(e) => return Some(Err(e.user_message())),
+        };
+        let s = self.settings();
+        if !s.video_sites.enabled {
+            return Some(Err("Video siteleri desteği Ayarlar'da kapalı.".into()));
+        }
+        let used = cookies.is_some() && s.video_sites.use_browser_cookies;
+        let key = format!("{}|{}", u.as_str(), used as u8);
+        let slot = self.site_cache.lock().unwrap().get(&key).filter(|v| v.at.elapsed() < super::site::INFO_TTL).cloned();
+        match slot {
+            Some(sl) => {
+                if let Some(r) = sl.cell.get() {
+                    return Some(r.clone().map(|(i, _)| i));
+                }
+                None // hazırlanıyor
+            }
+            None => {
+                if self.tools.find_ytdlp().is_none() {
+                    return Some(Err("Video siteleri için araçlar henüz kurulmadı. Nexus'ta bir kez \"Diğer seçenekler\" ile açın.".into()));
+                }
+                let me = self.clone();
+                let url = url.to_string();
+                tokio::spawn(async move {
+                    let _ = me.site_info_raw(&url, cookies.as_deref()).await;
+                });
+                None
+            }
+        }
+    }
+
     /// Araçlar kurulu değilse önceden alma, kullanıcı istemeden 100 MB indirmesin.
     fn tools_ready_hint(&self) -> bool {
         self.tools.find_ytdlp().is_some()

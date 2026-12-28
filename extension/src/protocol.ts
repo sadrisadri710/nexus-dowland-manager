@@ -18,7 +18,7 @@ export interface AddRequest {
   /** Ekle penceresi gösterilsin mi (kullanıcı onayı masaüstünde) */
   interactive?: boolean;
   /** "site": video sitesi sayfası (YouTube vb.); uygulama yt-dlp ile çözer. */
-  mediaKind?: "file" | "hls" | "dash" | "site" | null;
+  mediaKind?: "file" | "hls" | "dash" | "site" | `site:${string}` | null;
 }
 
 export type HostRequest =
@@ -27,7 +27,8 @@ export type HostRequest =
   | AddRequest
   | { type: "status" }
   | { type: "open_app" }
-  | { type: "prefetch"; url: string; cookies: string | null };
+  | { type: "prefetch"; url: string; cookies: string | null }
+  | { type: "site_info"; url: string; cookies: string | null };
 
 export interface StatusResponse {
   type: "status";
@@ -42,4 +43,5 @@ export type HostResponse =
   | { id: number; type: "added"; downloadId: string; fileName: string }
   | ({ id: number } & StatusResponse)
   | { id: number; type: "ok" }
+  | { id: number; type: "site_info"; pending: boolean; title?: string; fileStem?: string; qualities?: { id: string; label: string; size?: number | null; ext: string }[] }
   | { id: number; type: "error"; code?: string; message: string };

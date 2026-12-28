@@ -210,10 +210,31 @@ async function prefetchPage(pageUrl: string) {
   }
 }
 
+/** Sayfadaki kalite menüsü için bilgiyi uygulamadan alır; hazırlanıyorsa kısa aralıklarla yeniden sorar. */
+async function siteQualities(pageUrl: string): Promise<{ ok: boolean; error?: string; qualities?: unknown[]; fileStem?: string }> {
+  const url = canonicalVideoPage(pageUrl);
+  const cookies = await cookieHeader(url);
+  const start = Date.now();
+  let delay = 250;
+  while (Date.now() - start < 120_000) {
+    try {
+      const r = await native.request({ type: "site_info", url, cookies }, 8000);
+      if (r.type === "error") return { ok: false, error: r.message };
+      if (r.type === "site_info" && !r.pending) return { ok: true, qualities: r.qualities, fileStem: r.fileStem };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+    await new Promise((res) => setTimeout(res, delay));
+    delay = Math.min(delay * 1.5, 1000);
+  }
+  return { ok: false, error: "Video bilgisi 2 dakikada alınamadı." };
+}
+
 /** Sayfadaki videoyu (YouTube vb.) uygulamaya gönderir; uygulama kalite sorar. */
-async function sendPage(pageUrl: string, title?: string): Promise<{ ok: boolean; error?: string }> {
+async function sendPage(pageUrl: string, title?: string, quality?: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: title?.trim() || null, referrer: null, source: "video", interactive: true, mediaKind: "site" });
+    // Kalite seçildiyse (sayfadaki menüden) pencere açmadan doğrudan indir.
+    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: title?.trim() || null, referrer: null, source: "video", interactive: !quality, mediaKind: quality ? `site:${quality}` : "site" });
     if (r.type === "error") throw new Error(r.message);
     return { ok: true };
   } catch (e) {
@@ -254,7 +275,8 @@ export type BgMessage =
   | { type: "confirm-choice"; id: number; choice: "nexus" | "chrome" }
   | { type: "reconnect" }
   | { type: "bypass-next"; url: string }
-  | { type: "download-page"; url: string; title?: string }
+  | { type: "download-page"; url: string; title?: string; quality?: string }
+  | { type: "site-qualities"; url: string }
   | { type: "prefetch-page"; url: string };
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
@@ -310,7 +332,12 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
       case "download-page": {
         const page = validUrl(msg.url)?.href;
         if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
-        return sendPage(page, msg.title);
+        return sendPage(page, msg.title, msg.quality);
+      }
+      case "site-qualities": {
+        const page = validUrl(msg.url)?.href;
+        if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
+        return siteQualities(page);
       }
       case "prefetch-page": {
         const page = validUrl(msg.url)?.href;
