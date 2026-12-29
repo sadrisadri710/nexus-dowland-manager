@@ -399,6 +399,11 @@ impl Engine {
         self.tools.install_missing(&client, &self.settings().video_sites).await
     }
 
+    pub async fn component_update_available(&self) -> Result<bool> {
+        let client = self.client.read().unwrap().clone();
+        self.tools.component_update_available(&client).await
+    }
+
     pub async fn update_ytdlp(&self) -> Result<()> {
         let client = self.client.read().unwrap().clone();
         self.tools.update_ytdlp(&client).await

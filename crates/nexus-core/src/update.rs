@@ -21,6 +21,9 @@ pub struct UpdateInfo {
     pub available: bool,
     pub page_url: Option<String>,
     pub installer_url: Option<String>,
+    /// GitHub'ın kurulum dosyası için yayımladığı SHA-256 özeti (varsa doğrulanır).
+    #[serde(default)]
+    pub installer_sha256: Option<String>,
     pub notes: Option<String>,
     pub published_at: Option<String>,
 }
@@ -41,6 +44,8 @@ struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 fn parse(v: &str) -> Option<Version> {
@@ -57,16 +62,17 @@ fn pick(current: &str, releases: &[Release], include_pre: bool) -> UpdateInfo {
         .max_by(|a, b| a.0.cmp(&b.0));
     let mut info = UpdateInfo {
         current: current.to_string(), latest: None, available: false,
-        page_url: None, installer_url: None, notes: None, published_at: None,
+        page_url: None, installer_url: None, installer_sha256: None, notes: None, published_at: None,
     };
     if let Some((v, r)) = best {
         info.available = cur.map(|c| v > c).unwrap_or(true);
         info.latest = Some(v.to_string());
         info.page_url = Some(r.html_url.clone());
-        info.installer_url = r.assets.iter()
+        let asset = r.assets.iter()
             .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
-            .or_else(|| r.assets.iter().find(|a| a.name.to_ascii_lowercase().ends_with(".exe")))
-            .map(|a| a.browser_download_url.clone());
+            .or_else(|| r.assets.iter().find(|a| a.name.to_ascii_lowercase().ends_with(".exe")));
+        info.installer_url = asset.map(|a| a.browser_download_url.clone());
+        info.installer_sha256 = asset.and_then(|a| a.digest.as_deref()).and_then(|d| d.strip_prefix("sha256:")).map(|s| s.to_ascii_lowercase());
         info.notes = r.body.clone();
         info.published_at = r.published_at.clone();
     }
@@ -102,7 +108,7 @@ mod tests {
         Release {
             tag_name: tag.into(), html_url: format!("https://x/{tag}"), body: None, draft: false, prerelease: pre,
             published_at: None,
-            assets: vec![Asset { name: format!("Nexus Download Manager_{tag}_x64-setup.exe"), browser_download_url: format!("https://x/{tag}.exe") }],
+            assets: vec![Asset { name: format!("Nexus Download Manager_{tag}_x64-setup.exe"), browser_download_url: format!("https://x/{tag}.exe"), digest: None }],
         }
     }
 
@@ -119,4 +125,10 @@ mod tests {
         assert!(!pick("0.1.0", &list, true).available);
         assert!(pick("0.1.0", &[rel("v0.2.0", false)], false).available);
     }
+}
+
+/// Kurulum dosyasını doğrulamak için SHA-256 (küçük harf onaltılık).
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
 }

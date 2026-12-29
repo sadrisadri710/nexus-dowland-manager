@@ -234,12 +234,9 @@ impl Tools {
                 Ok(()) => ytdlp = self.find_ytdlp(),
                 Err(e) => tracing::warn!("yt-dlp klasör sürümüne geçilemedi: {e}"),
             }
-        } else if s.auto_update && ytdlp.as_deref() == Some(self.own_ytdlp().as_path()) && self.ytdlp_is_stale() {
-            // Güncelleme başarısız olursa eldeki sürümle devam et.
-            if let Err(e) = self.install_ytdlp(client).await {
-                tracing::warn!("yt-dlp güncellenemedi: {e}");
-            }
         }
+        // Güncelleme artık sessizce yapılmaz: açılışta denetlenir ve kullanıcıya sorulur.
+        let _ = s.auto_update;
         let ytdlp = ytdlp.ok_or_else(|| {
             NexusError::Other("Video siteleri için video aracı gerekli ama bulunamadı. Ayarlar > Video siteleri bölümünden kurabilirsiniz.".into())
         })?;
@@ -256,6 +253,18 @@ impl Tools {
         Ok(Resolved { ytdlp, ffmpeg_dir, js })
     }
 
+    /// Bileşen güncellemesi var mı? Yalnız yayıncının özet dosyası (~birkaç KB) indirilir.
+    pub async fn component_update_available(&self, client: &reqwest::Client) -> Result<bool> {
+        if !cfg!(windows) || self.own_ytdlp_dir().is_none() {
+            return Ok(false);
+        }
+        let cur = std::fs::read_to_string(self.dir.join("yt-dlp.current")).unwrap_or_default();
+        let sums = fetch_text(client, &format!("{YTDLP_BASE}/SHA2-256SUMS")).await?;
+        let Some(want) = sum_for(&sums, "yt-dlp_win.zip") else { return Ok(false) };
+        Ok(cur.trim() != format!("yt-dlp-{}", &want[..12]))
+    }
+
+    #[allow(dead_code)]
     fn ytdlp_is_stale(&self) -> bool {
         let p = self.own_ytdlp_dir().map(|_| self.dir.join("yt-dlp.current")).unwrap_or_else(|| self.own_ytdlp_onefile());
         std::fs::metadata(p)
@@ -292,14 +301,14 @@ impl Tools {
         } else {
             return Err(NexusError::Other("Bu işletim sistemi için video aracı otomatik kurulamıyor; PATH'e kurun.".into()));
         };
-        self.set_busy(Some("yt-dlp indiriliyor…"));
+        self.set_busy(Some("Video bileşeni indiriliyor…"));
         tokio::fs::create_dir_all(&self.dir).await?;
         let sums = fetch_text(client, &format!("{YTDLP_BASE}/SHA2-256SUMS")).await?;
         let want = sum_for(&sums, asset).ok_or_else(|| NexusError::Other(format!("video aracı özet dosyasında {asset} yok.")))?;
         let tmp = self.dir.join(format!("{asset}.indiriliyor"));
         download_verified(client, &format!("{YTDLP_BASE}/{asset}"), &tmp, &want).await?;
         if asset.ends_with(".zip") {
-            self.set_busy(Some("yt-dlp açılıyor…"));
+            self.set_busy(Some("Video bileşeni kuruluyor…"));
             let name = format!("yt-dlp-{}", &want[..12]);
             let dest = self.dir.join(&name);
             let (zip, d2) = (tmp.clone(), dest.clone());
@@ -339,13 +348,13 @@ impl Tools {
     }
 
     async fn install_ffmpeg(&self, client: &reqwest::Client) -> Result<()> {
-        self.set_busy(Some("ffmpeg indiriliyor (~95 MB)…"));
+        self.set_busy(Some("Birleştirme bileşeni indiriliyor (~95 MB)…"));
         tokio::fs::create_dir_all(&self.dir).await?;
         let sums = fetch_text(client, &format!("{FFMPEG_BASE}/checksums.sha256")).await?;
         let want = sum_for(&sums, FFMPEG_ZIP).ok_or_else(|| NexusError::Other("birleştirme aracı özet dosyasında paket yok.".into()))?;
         let zip = self.dir.join("ffmpeg.zip.indiriliyor");
         download_verified(client, &format!("{FFMPEG_BASE}/{FFMPEG_ZIP}"), &zip, &want).await?;
-        self.set_busy(Some("ffmpeg açılıyor…"));
+        self.set_busy(Some("Birleştirme bileşeni kuruluyor…"));
         let dest = self.dir.join("ffmpeg");
         let zip2 = zip.clone();
         let res = tokio::task::spawn_blocking(move || {
@@ -363,7 +372,7 @@ impl Tools {
     }
 
     async fn install_deno(&self, client: &reqwest::Client) -> Result<()> {
-        self.set_busy(Some("Deno (YouTube için JavaScript çalıştırıcısı) indiriliyor (~45 MB)…"));
+        self.set_busy(Some("Yardımcı bileşen indiriliyor (~45 MB)…"));
         tokio::fs::create_dir_all(&self.dir).await?;
         // Deno'nun özet dosyası PowerShell Get-FileHash biçiminde: "Hash      : ABC..."
         let txt = fetch_text(client, &format!("{DENO_BASE}/{DENO_ZIP}.sha256sum")).await?;

@@ -144,7 +144,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             <Toggle checked={s.general.notifications} onChange={(v) => set("general", { notifications: v })} label="Bildirimler" />
             <Toggle checked={s.general.notifyOnComplete} onChange={(v) => set("general", { notifyOnComplete: v })} label="İndirme bitince bildir" />
             <Toggle checked={s.general.notifyOnError} onChange={(v) => set("general", { notifyOnError: v })} label="Hata olunca bildir" />
-            <Toggle checked={s.general.checkUpdates} onChange={(v) => set("general", { checkUpdates: v })} label="Açılışta güncellemeleri denetle" />
+            <Toggle checked={s.general.checkUpdates} onChange={(v) => set("general", { checkUpdates: v })} label="Açılışta güncellemeleri denetle" hint="Uygulama ve bileşenler için yeni sürüm varsa onayınızı sorar." />
             <Toggle checked={s.general.includePrerelease} onChange={(v) => set("general", { includePrerelease: v })} label="Test sürümlerini de öner" hint="Yeni özellikleri erken alırsınız; daha az denenmiş olabilir" />
           </>}
           {tab === "connection" && <>
@@ -161,10 +161,10 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
           </>}
           {tab === "download" && <>
             <Field label="Varsayılan indirme klasörü" hint={info ? `Boşsa: ${info.defaultDownloadDir}` : undefined}>
-              <div className="flex gap-2"><input className="field" value={s.download.defaultDir} onChange={(e) => set("download", { defaultDir: e.target.value })} /><button className="btn btn-ghost" onClick={() => pickDir("defaultDir")}><FolderOpen size={15} /></button></div>
+              <div className="flex gap-2"><DirInput value={s.download.defaultDir} onCommit={(v) => set("download", { defaultDir: v })} /><button className="btn btn-ghost" onClick={() => pickDir("defaultDir")}><FolderOpen size={15} /></button></div>
             </Field>
             <Field label="Geçici dosya klasörü" hint={info ? `Boşsa: ${info.dataDir}/temp` : undefined}>
-              <div className="flex gap-2"><input className="field" value={s.download.tempDir} onChange={(e) => set("download", { tempDir: e.target.value })} /><button className="btn btn-ghost" onClick={() => pickDir("tempDir")}><FolderOpen size={15} /></button></div>
+              <div className="flex gap-2"><DirInput value={s.download.tempDir} onCommit={(v) => set("download", { tempDir: v })} /><button className="btn btn-ghost" onClick={() => pickDir("tempDir")}><FolderOpen size={15} /></button></div>
             </Field>
             <Toggle checked={s.download.segmented} onChange={(v) => set("download", { segmented: v })} label="Çok parçalı indirme" />
             <Toggle checked={s.download.autoRetry} onChange={(v) => set("download", { autoRetry: v })} label="Otomatik yeniden deneme" />
@@ -237,7 +237,6 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
           {tab === "video" && <>
             <Toggle label="Video siteleri desteği" checked={s.videoSites.enabled} onChange={(v) => set("videoSites", { enabled: v })} />
             <Toggle label="Gerekli bileşenleri otomatik kur" checked={s.videoSites.autoInstall} onChange={(v) => set("videoSites", { autoInstall: v })} />
-            <Toggle label="Bileşenleri otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
             <Toggle label="Tarayıcı oturumunu kullan"
               hint="Bir siteye tarayıcınızda giriş yaptıysanız, yalnız hesabınızla açılan videolar da indirilebilir. Oturum bilgisi yalnız indirme sırasında kullanılır, sonra silinir. Tarayıcıdan gönderilen indirmelerde çalışır."
               checked={s.videoSites.useBrowserCookies} onChange={(v) => set("videoSites", { useBrowserCookies: v })} />
@@ -341,7 +340,13 @@ function importantChange(s: Settings, k: keyof Settings, p: Record<string, unkno
   if (k === "videoSites" && p.enabled === false && s.videoSites.enabled) return "Video siteleri (YouTube vb.) desteği kapatılacak. Tarayıcıdaki video düğmesi çalışmaz.";
   if (k === "videoSites" && p.useBrowserCookies === true && !s.videoSites.useBrowserCookies) return "Video siteleri için tarayıcınızın çerezleri (oturumunuz) kullanılacak. Yalnız güvendiğiniz bilgisayarda açın.";
   if (k === "browser" && p.captureEnabled === false && s.browser.captureEnabled) return "Tarayıcıdan indirme yakalama kapatılacak. İndirmeler tarayıcının kendisine kalır.";
-  if (k === "download" && typeof p.tempDir === "string" && p.tempDir !== s.download.tempDir) return "Geçici klasör değişecek. Süren ya da duraklatılmış indirmelerin yarım dosyaları eski klasörde kalır.";
-  if (k === "download" && typeof p.defaultDir === "string" && p.defaultDir !== s.download.defaultDir) return `Yeni indirmeler şu klasöre kaydedilecek: ${p.defaultDir || "sistem İndirilenler klasörü"}`;
   return null;
+}
+
+/** Klasör alanı: yazarken kaydetmez; Enter'a basınca ya da alandan çıkınca bir kez kaydeder. */
+function DirInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => { const v = draft.trim(); if (v !== value) onCommit(v); };
+  return <input className="field" value={draft} placeholder="Otomatik" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
 }

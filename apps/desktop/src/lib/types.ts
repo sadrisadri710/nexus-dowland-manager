@@ -91,7 +91,7 @@ export type AfterDone = "none" | "quit" | "sleep" | "shutdown";
 
 export interface UpdateInfo {
   current: string; latest: string | null; available: boolean;
-  pageUrl: string | null; installerUrl: string | null; notes: string | null; publishedAt: string | null;
+  pageUrl: string | null; installerUrl: string | null; installerSha256?: string | null; notes: string | null; publishedAt: string | null;
 }
 
 export interface BrowserApp { id: string; name: string; exe: string; extensionsUrl: string; }

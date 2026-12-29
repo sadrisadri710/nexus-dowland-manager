@@ -516,6 +516,55 @@ pub async fn check_update(include_prerelease: bool) -> CmdResult<nexus_core::upd
     nexus_core::update::check(&client, include_prerelease).await.map_err(ui)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllUpdates { app: Option<nexus_core::update::UpdateInfo>, components: bool }
+
+/// Açılış denetimi: uygulama ve bileşenler. Az veri harcar (sürüm listesi + özet dosyası, toplam birkaç on KB).
+#[tauri::command]
+pub async fn check_all_updates(state: State<'_, AppState>, include_prerelease: bool) -> CmdResult<AllUpdates> {
+    let engine = state.engine.clone();
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    let app = nexus_core::update::check(&client, include_prerelease).await.ok().filter(|u| u.available && u.installer_url.is_some());
+    let components = engine.component_update_available().await.unwrap_or(false);
+    Ok(AllUpdates { app, components })
+}
+
+/// Onaydan sonra: bileşenleri günceller; uygulama güncellemesi varsa kurulumu indirip (özet doğrulanarak)
+/// sessiz kurar ve uygulamayı yeniden başlatır. Yalnız uygulamanın kendi sürüm sayfasındaki dosya kabul edilir.
+#[tauri::command]
+pub async fn apply_updates(app: tauri::AppHandle, state: State<'_, AppState>, components: bool, installer_url: Option<String>, installer_sha256: Option<String>) -> CmdResult<()> {
+    let engine = state.engine.clone();
+    if components {
+        engine.update_ytdlp().await.map_err(ui)?;
+    }
+    if let Some(url) = installer_url {
+        let repo = format!("https://github.com/{}/releases/download/", nexus_core::brand::brand().update_repo);
+        if !url.starts_with(&repo) {
+            return Err("Güncelleme adresi beklenen yerden değil; kurulum yapılmadı.".into());
+        }
+        let client = reqwest::Client::builder().build().map_err(|e| e.to_string())?;
+        let bytes = client.get(&url).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("Güncelleme indirilemedi: {e}"))?
+            .bytes().await.map_err(|e| format!("Güncelleme indirilemedi: {e}"))?;
+        if let Some(want) = installer_sha256 {
+            let got = nexus_core::update::sha256_hex(&bytes);
+            if !got.eq_ignore_ascii_case(&want) {
+                return Err("Güncelleme dosyası doğrulanamadı; kurulum yapılmadı.".into());
+            }
+        }
+        let path = std::env::temp_dir().join("nexus-guncelleme-setup.exe");
+        std::fs::write(&path, &bytes).map_err(|e| format!("Güncelleme kaydedilemedi: {e}"))?;
+        // /P: kullanıcıya soru sormadan ilerleme göstererek kurar, /R: bitince uygulamayı yeniden açar.
+        std::process::Command::new(&path).args(["/P", "/R", "/UPDATE"]).spawn().map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
+        app.exit(0);
+        return Ok(());
+    }
+    if components {
+        app.restart();
+    }
+    Ok(())
+}
+
 // ---------------- pano ----------------
 // Pano, WebView'in tarayıcı izni yerine doğrudan uygulama tarafından okunur/yazılır:
 // "http://tauri.localhost şunu yapmak istiyor" gibi bir izin penceresi çıkmaz.

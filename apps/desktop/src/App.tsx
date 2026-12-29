@@ -59,6 +59,8 @@ export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [pendingUpd, setPendingUpd] = useState<{ app: UpdateInfo | null; components: boolean } | null>(null);
+  const [updating, setUpdating] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [queues, setQueues] = useState<Queue[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -119,8 +121,16 @@ export default function App() {
   useEffect(() => {
     if (!settings || updateChecked.current || !settings.general.checkUpdates) return;
     updateChecked.current = true;
-    api.checkUpdate(settings.general.includePrerelease).then((u) => { if (u.available) setUpdate(u); }).catch(() => {});
+    api.checkAllUpdates(settings.general.includePrerelease).then((u) => { if (u.app || u.components) setPendingUpd(u); }).catch(() => {});
   }, [settings]);
+  // Süren indirme varken sorulmaz; bitince sorulur.
+  const busyNow = downloads.some((d) => ["downloading", "probing", "retrying"].includes(d.status));
+  const applyUpd = async () => {
+    if (!pendingUpd) return;
+    setUpdating(true);
+    try { await api.applyUpdates(pendingUpd.components, pendingUpd.app?.installerUrl ?? null, pendingUpd.app?.installerSha256 ?? null); }
+    catch (e) { flash((e as Error).message); setUpdating(false); setPendingUpd(null); }
+  };
 
   // Motor olayları: canlı ilerleme ve durum değişiklikleri.
   const reloadTimer = useRef<number | null>(null);
@@ -329,6 +339,14 @@ export default function App() {
             <input type="checkbox" checked={rememberDelete} onChange={(e) => setRememberDelete(e.target.checked)} />
             Bundan sonra bu seçimi hatırla (Ayarlar &gt; Genel'den değiştirilebilir)
           </label>
+        </Modal>
+      )}
+      {pendingUpd && !busyNow && (
+        <Modal title="Güncelleme" onClose={() => { if (!updating) setPendingUpd(null); }} width={420} footer={<>
+          <button className="btn btn-ghost" disabled={updating} onClick={() => setPendingUpd(null)}>Şimdi değil</button>
+          <button className="btn btn-primary" autoFocus disabled={updating} onClick={applyUpd}>{updating ? "Güncelleniyor…" : "Güncelle"}</button>
+        </>}>
+          <p className="text-[13px]">{updating ? "Güncelleme yükleniyor; bitince Nexus kendiliğinden yeniden açılacak." : "Yeni güncelleme mevcut. Güncellensin mi?"}</p>
         </Modal>
       )}
       {clearDone && (
