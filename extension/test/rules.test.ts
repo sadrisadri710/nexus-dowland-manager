@@ -98,13 +98,18 @@ test("YouTube oynatıcı biçimlerinden kalite listesi", () => {
     { height: 1080, mimeType: 'video/mp4; codecs="avc1.640028"', contentLength: "1000" },
     { height: 1080, mimeType: 'video/webm; codecs="vp9"', contentLength: "800" },
     { height: 720, mimeType: 'video/webm; codecs="vp9"', contentLength: "500" },
+    { height: 360, mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', contentLength: "700" },
+    { height: 360, mimeType: 'video/mp4; codecs="avc1.4d401e"', contentLength: "300" },
+    { height: 240, mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', contentLength: "200" },
     { mimeType: 'audio/mp4; codecs="mp4a.40.2"', contentLength: "100", bitrate: 128000 },
     { mimeType: 'audio/webm; codecs="opus"', contentLength: "90", bitrate: 160000 },
   ]);
-  assert.deepEqual(q.map((x) => x.id), ["1080", "720", "audio"]);
+  assert.deepEqual(q.map((x) => x.id), ["1080", "720", "360", "240", "audio"]);
+  assert.equal(q[2].size, 400); // birleşik 18 yerine uyarlamalı 360p + ses
+  assert.equal(q[3].size, 200); // yalnız birleşik varsa ses ikinci kez eklenmez
   assert.equal(q[0].label, "1080p (Full HD)");
   assert.equal(q[0].size, 1100); // H.264 tercih edilir + m4a ses
-  assert.equal(q[2].size, 100);
+  assert.equal(q[4].size, 100);
 });
 
 test("Uzantısız bağlantı: türden uzantı ya da ad beklenir", () => {

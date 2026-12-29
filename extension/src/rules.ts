@@ -246,16 +246,19 @@ export function qualitiesFromPlayer(formats: PlayerFormat[]): InstantQuality[] {
   const len = (f: PlayerFormat) => Number(f.contentLength) || 0;
   const audio = formats.filter((f) => f.mimeType?.startsWith("audio/"));
   const bestAudio = audio.filter((f) => f.mimeType?.includes("mp4")).sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0] ?? audio.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
-  const byHeight = new Map<number, number>();
+  const byHeight = new Map<number, { size: number; muxed: boolean; mp4: boolean }>();
   for (const f of formats) {
     if (!f.mimeType?.startsWith("video/") || !f.height) continue;
     // Uygulama H.264'ü (mp4) tercih eder; boyut tahmini de ondan.
     const mp4 = f.mimeType.includes("avc1");
+    // Sesli birleşik biçim (ör. 18: 360p avc1+mp4a): ayrı ses eklenmez; uyarlamalı (yalnız görüntü) varsa o tercih edilir.
+    const muxed = /mp4a|opus|vorbis/.test(f.mimeType);
     const cur = byHeight.get(f.height);
-    if (cur === undefined || mp4) byHeight.set(f.height, len(f));
+    const better = !cur || (cur.muxed && !muxed) || (cur.muxed === muxed && mp4 && !cur.mp4);
+    if (better) byHeight.set(f.height, { size: len(f), muxed, mp4 });
   }
   const out: InstantQuality[] = [...byHeight.entries()].sort((a, b) => b[0] - a[0]).map(([h, v]) => ({
-    id: String(h), label: qualityLabel(h), size: v ? v + (bestAudio ? len(bestAudio) : 0) : null, ext: "mp4",
+    id: String(h), label: qualityLabel(h), size: v.size ? v.size + (bestAudio && !v.muxed ? len(bestAudio) : 0) : null, ext: "mp4",
   }));
   if (bestAudio) out.push({ id: "audio", label: "Yalnızca ses (m4a)", size: len(bestAudio) || null, ext: "m4a" });
   return out;
