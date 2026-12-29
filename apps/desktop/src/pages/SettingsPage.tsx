@@ -44,10 +44,6 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
     setToolBusy(true); setToolMsg(null); setError(null);
     f().then(() => setToolMsg(done)).catch((e) => setToolMsg(`Başarısız: ${e.message}`)).finally(() => { setToolBusy(false); loadTools(); });
   };
-  const pickFfmpeg = async () => {
-    const dir = await open({ directory: true, multiple: false });
-    if (typeof dir === "string") set("videoSites", { ffmpegDir: dir });
-  };
   // Dışarıdan gelen ayar değişikliği (ör. içe aktarma) formu günceller; kendi kaydımızın yanıtı yazılan alanı ezmez.
   const sentRef = useRef<string>(JSON.stringify(settings));
   useEffect(() => { const j = JSON.stringify(settings); if (j !== sentRef.current) { sentRef.current = j; setS(settings); } }, [settings]);
@@ -239,16 +235,11 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             <div className="py-3 text-[12px] muted">Chrome ve Edge bağlantısı{later("Aşama 4–5")}</div>
           </>}
           {tab === "video" && <>
-            <div className="py-2 text-[12px] muted">
-              YouTube ve 1.000'den fazla sitedeki videolar indirilebilir. Görüntü ve ses ayrı geldiğinde birleştirme aracıyla tek dosya yapılır;
-              YouTube'un sınamaları için yardımcı bir çalıştırıcı kullanılır. DRM korumalı içerik ve canlı yayınlar indirilmez.
-              Sitelerin kullanım şartlarına ve içerik haklarına uymak kullanıcının sorumluluğundadır.
-            </div>
             <Toggle label="Video siteleri desteği" checked={s.videoSites.enabled} onChange={(v) => set("videoSites", { enabled: v })} />
-            <Toggle label="Eksik araçları resmî kaynaktan otomatik indir (SHA-256 doğrulamalı)" checked={s.videoSites.autoInstall} onChange={(v) => set("videoSites", { autoInstall: v })} />
-            <Toggle label="Video aracını haftada bir otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
-            <Toggle label="Tarayıcı oturumunu kullan (üyelere özel / yaş sınırlı videolar)"
-              hint="Video tarayıcıdan (uzantıyla) gönderildiğinde o sitenin çerezleri video aracına verilir; böylece YouTube'da 'Katıl' ile erişebildiğiniz videolar da iner. Çerezler diske kalıcı yazılmaz, yalnızca indirme süresince geçici bir dosyada tutulup silinir. Uygulamaya elle yapıştırılan adreslerde oturum kullanılamaz."
+            <Toggle label="Gerekli bileşenleri otomatik kur" checked={s.videoSites.autoInstall} onChange={(v) => set("videoSites", { autoInstall: v })} />
+            <Toggle label="Bileşenleri otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
+            <Toggle label="Tarayıcı oturumunu kullan"
+              hint="Bir siteye tarayıcınızda giriş yaptıysanız, yalnız hesabınızla açılan videolar da indirilebilir. Oturum bilgisi yalnız indirme sırasında kullanılır, sonra silinir. Tarayıcıdan gönderilen indirmelerde çalışır."
               checked={s.videoSites.useBrowserCookies} onChange={(v) => set("videoSites", { useBrowserCookies: v })} />
             <Field label="Varsayılan kalite">
               <select className="field" value={s.videoSites.defaultQuality} onChange={(e) => set("videoSites", { defaultQuality: e.target.value })}>
@@ -256,22 +247,14 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
                 <option value="1080">En çok 1080p</option><option value="720">En çok 720p</option><option value="480">En çok 480p</option><option value="audio">Yalnızca ses</option>
               </select>
             </Field>
-            <Field label="Birleştirme aracı klasörü (gelişmiş, isteğe bağlı)" hint="Boşsa Nexus kendi araç klasörünü kullanır. Bilgisayarınızda bu araç zaten kuruluysa klasörünü seçerek ~200 MB indirmeden kurtulursunuz.">
-              <div className="flex gap-2">
-                <input className="field" value={s.videoSites.ffmpegDir} onChange={(e) => set("videoSites", { ffmpegDir: e.target.value })} placeholder="Otomatik" />
-                <button className="btn btn-ghost" onClick={pickFfmpeg}><FolderOpen size={15} /></button>
+            {tools && (!(tools.ytdlp && tools.ffmpeg && tools.jsRuntime) || tools.busy || toolBusy) && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl surface-2 p-3 text-[12px]">
+                <span className="text-wait">{tools.busy || toolBusy ? "Bileşenler kuruluyor…" : "Video indirme için gerekli bileşenler eksik."}</span>
+                {!(tools.busy || toolBusy) && <button className="btn btn-ghost" onClick={() => toolAction(api.installTools, "Bileşenler hazır.")}>Şimdi kur</button>}
               </div>
-            </Field>
-            <div className="mt-3 rounded-xl surface-2 p-3 text-[12px] space-y-1">
-              <div><span className="muted">Video aracı:</span> {tools?.ytdlp ? <>hazır, sürüm {tools.ytdlpVersion ?? "?"}</> : <span className="text-wait">{tools ? "kurulu değil" : "Denetleniyor…"}</span>}</div>
-              <div><span className="muted">Birleştirme aracı:</span> {tools?.ffmpeg ? <span>hazır</span> : <span className="text-wait">{tools ? "bulunamadı (görüntü+ses birleştirme için gerekli)" : "Denetleniyor…"}</span>}</div>
-              <div><span className="muted">Yardımcı çalıştırıcı:</span> {tools?.jsRuntime ? <span>hazır</span> : <span className="text-wait">{tools ? "bulunamadı (YouTube için gerekli)" : "Denetleniyor…"}</span>}</div>
-              
-              {tools?.busy && <div className="text-wait">{tools.busy}</div>}
-            </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 py-3">
-              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.installTools, "Araçlar hazır.")}>Eksik araçları kur</button>
-              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.updateYtdlp, "Video aracı güncellendi.")}>Video aracını şimdi güncelle</button>
+              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.updateYtdlp, "Bileşenler güncel.")}>Güncellemeleri denetle</button>
               {toolMsg && <span className="text-[12px] muted">{toolMsg}</span>}
             </div>
           </>}
@@ -313,6 +296,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
                 <p className="mt-1.5">Nexus aşağıdaki açık kaynak bileşenleri kullanır; her biri kendi lisansıyla dağıtılır:
                   Tauri (MIT / Apache-2.0), React (MIT), SQLite (kamu malı), yt-dlp (Unlicense), FFmpeg (LGPL / GPL), Deno (MIT).
                   Video ve birleştirme araçları ayrı programlar olarak, yalnız gerektiğinde ve kaynaklarından doğrulanarak indirilir.</p>
+                <p className="mt-1.5">Sitelerin kullanım şartlarına ve içerik haklarına uymak kullanıcının sorumluluğundadır.</p>
               </details>
               <div className="flex flex-wrap items-center gap-2 pt-3">
                 <button className="btn btn-ghost" disabled={checking} onClick={() => {
