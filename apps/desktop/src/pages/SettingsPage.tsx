@@ -155,7 +155,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             </Field>
             <Field label="Maksimum eş zamanlı indirme"><input type="number" min={1} max={20} className="field" value={s.connection.maxConcurrentDownloads} onChange={(e) => set("connection", { maxConcurrentDownloads: +e.target.value })} /></Field>
             <Field label="Zaman aşımı (sn)"><input type="number" min={5} max={600} className="field" value={s.connection.timeoutSecs} onChange={(e) => set("connection", { timeoutSecs: +e.target.value })} /></Field>
-            <Field label="Yeniden deneme sayısı"><input type="number" min={0} max={100} className="field" value={s.connection.maxRetries} onChange={(e) => set("connection", { maxRetries: +e.target.value })} /></Field>
+            <Field label="Yeniden deneme sayısı" hint="0: yeniden denenmez."><input type="number" min={0} max={100} className="field" value={s.connection.maxRetries} onChange={(e) => set("connection", { maxRetries: +e.target.value })} /></Field>
             <Field label="Denemeler arası bekleme (sn)"><input type="number" min={1} className="field" value={s.connection.retryDelaySecs} onChange={(e) => set("connection", { retryDelaySecs: +e.target.value })} /></Field>
             <Field label="User-Agent" hint="Boş bırakılırsa uygulamanın varsayılanı kullanılır."><input className="field" value={s.connection.userAgent} onChange={(e) => set("connection", { userAgent: e.target.value })} /></Field>
           </>}
@@ -185,9 +185,9 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             </Field>
           </>}
           {tab === "speed" && <>
-            <Field label="Genel hız limiti (KB/sn, 0 = sınırsız)"><input type="number" min={0} className="field" value={Math.round(s.speed.globalLimit / 1024)} onChange={(e) => set("speed", { globalLimit: +e.target.value * 1024 })} /></Field>
+            <Field label="Genel hız limiti (KB/sn)" hint="0: sınırsız."><input type="number" min={0} className="field" value={Math.round(s.speed.globalLimit / 1024)} onChange={(e) => set("speed", { globalLimit: +e.target.value * 1024 })} /></Field>
             <Toggle checked={s.speed.altEnabled} onChange={(v) => set("speed", { altEnabled: v })} label="Alternatif hız profili" hint="Belirtilen saatler arasında aşağıdaki limit uygulanır." />
-            <Field label="Alternatif limit (KB/sn)"><input type="number" min={0} className="field" value={Math.round(s.speed.altLimit / 1024)} onChange={(e) => set("speed", { altLimit: +e.target.value * 1024 })} /></Field>
+            <Field label="Alternatif limit (KB/sn)" hint="0: sınırsız."><input type="number" min={0} className="field" value={Math.round(s.speed.altLimit / 1024)} onChange={(e) => set("speed", { altLimit: +e.target.value * 1024 })} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Başlangıç"><input type="time" className="field" value={s.speed.altStart} onChange={(e) => set("speed", { altStart: e.target.value })} /></Field>
               <Field label="Bitiş"><input type="time" className="field" value={s.speed.altEnd} onChange={(e) => set("speed", { altEnd: e.target.value })} /></Field>
@@ -209,7 +209,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             </div>
             <Toggle checked={s.browser.captureEnabled} onChange={(v) => set("browser", { captureEnabled: v })} label="Tarayıcı indirmelerini yakala" />
             <Toggle checked={s.browser.askBeforeDownload} onChange={(v) => set("browser", { askBeforeDownload: v })} label="İndirmeden önce onay iste" />
-            <Field label="En küçük yakalama boyutu (KB)"><input type="number" min={0} className="field" value={s.browser.minCaptureSizeKb} onChange={(e) => set("browser", { minCaptureSizeKb: +e.target.value })} /></Field>
+            <Field label="En küçük yakalama boyutu (KB)" hint="0: boyut sınırı yok, her dosya yakalanır."><input type="number" min={0} className="field" value={s.browser.minCaptureSizeKb} onChange={(e) => set("browser", { minCaptureSizeKb: +e.target.value })} /></Field>
             <div className="py-3">
               <div className="mb-2 text-[12px] font-semibold muted">Site kuralları (anında kaydedilir)</div>
               <div className="flex gap-2">
