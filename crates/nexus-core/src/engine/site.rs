@@ -372,6 +372,8 @@ pub fn explain_error(stderr: &str) -> String {
         "Bu video üyelere/abonelere özel. Ayarlar > Video siteleri'nde \"Tarayıcı oturumunu kullan\"ı açın ve videoyu tarayıcıdan (uzantıyla) gönderin."
     } else if low.contains("private video") {
         "Video gizli; indirilemedi."
+    } else if !is_rate_limited(&low) && (low.contains("logged-in") || low.contains("login required") || low.contains("log in") || low.contains("sign in") || low.contains("requires authentication") || low.contains("cookies")) {
+        "Bu site giriş istiyor. Tarayıcınızda siteye giriş yapın, Ayarlar > Video siteleri'nde \"Tarayıcı oturumunu kullan\"ı açın ve videoyu tarayıcıdaki Nexus düğmesiyle gönderin."
     } else if low.contains("unsupported url") {
         "Bu sayfada desteklenen bir video bulunamadı."
     } else if low.contains("not available") || low.contains("unavailable") {
@@ -1029,6 +1031,8 @@ mod tests {
     #[test]
     fn explains_errors() {
         assert!(explain_error("ERROR: [youtube] x: Private video. Sign in if you've been granted access").contains("gizli"));
+        assert!(explain_error("ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies-from-browser").contains("giriş istiyor"));
+        assert!(!explain_error("ERROR: [youtube] x: Sign in to confirm you're not a bot").contains("giriş istiyor"));
         assert!(explain_error("ERROR: [generic] Unsupported URL: https://x").contains("desteklenen"));
         assert!(explain_error("ERROR: This video is DRM protected").contains("DRM"));
     }
