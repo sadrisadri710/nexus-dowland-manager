@@ -272,7 +272,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
               <Field label="Parola" hint={s.proxy.hasPassword ? "Kayıtlı bir parola var. Değiştirmek için yenisini yazın." : "Parola Windows Kimlik Bilgisi Yöneticisi'nde saklanır, veritabanına yazılmaz."}>
                 <div className="flex gap-2">
                   <input type="password" className="field" value={proxyPass} onChange={(e) => setProxyPass(e.target.value)} placeholder={s.proxy.hasPassword ? "••••••" : ""} />
-                  <button className="btn btn-ghost" disabled={!proxyPass} onClick={() => api.setProxyPassword(proxyPass).then(() => { setProxyPass(""); set("proxy", { hasPassword: true }); setProxyMsg("Parola kaydedildi. Ayarları kaydetmeyi unutmayın."); }).catch((e) => setError(e.message))}>Parolayı kaydet</button>
+                  <button className="btn btn-ghost" disabled={!proxyPass} onClick={() => api.setProxyPassword(proxyPass).then(() => { setProxyPass(""); set("proxy", { hasPassword: true }); setProxyMsg("Parola kaydedildi."); }).catch((e) => setError(e.message))}>Parolayı kaydet</button>
                 </div>
               </Field>
             </>}
@@ -295,8 +295,8 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
                 <p className="mt-1.5">Nexus aşağıdaki açık kaynak bileşenleri kullanır; her biri kendi lisansıyla dağıtılır:
                   Tauri (MIT / Apache-2.0), React (MIT), SQLite (kamu malı), yt-dlp (Unlicense), FFmpeg (LGPL / GPL), Deno (MIT).
                   Video ve birleştirme araçları ayrı programlar olarak, yalnız gerektiğinde ve kaynaklarından doğrulanarak indirilir.</p>
-                <p className="mt-1.5">Sitelerin kullanım şartlarına ve içerik haklarına uymak kullanıcının sorumluluğundadır.</p>
               </details>
+              <div className="pt-2 text-[12px] muted">Sitelerin kullanım şartlarına ve içerik haklarına uymak kullanıcının sorumluluğundadır.</div>
               <div className="flex flex-wrap items-center gap-2 pt-3">
                 <button className="btn btn-ghost" disabled={checking} onClick={() => {
                   setChecking(true); setError(null);

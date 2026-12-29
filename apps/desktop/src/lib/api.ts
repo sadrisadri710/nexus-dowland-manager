@@ -17,7 +17,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   checkAllUpdates: (includePrerelease: boolean) => call<{ app: UpdateInfo | null; components: boolean }>("check_all_updates", { includePrerelease }),
-  applyUpdates: (components: boolean, installerUrl: string | null, installerSha256: string | null) => call<void>("apply_updates", { components, installerUrl, installerSha256 }),
+  applyUpdates: (components: boolean, appUpdate: boolean, includePrerelease: boolean) => call<void>("apply_updates", { components, appUpdate, includePrerelease }),
   checkUpdate: (includePrerelease: boolean) => call<UpdateInfo>("check_update", { includePrerelease }),
   siteInfo: (url: string, token?: string | null) => call<SiteInfo>("site_info", { url, token: token ?? null }),
   extensionSetup: () => call<ExtensionSetup>("extension_setup"),

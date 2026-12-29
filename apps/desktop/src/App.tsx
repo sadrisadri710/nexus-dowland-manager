@@ -128,7 +128,7 @@ export default function App() {
   const applyUpd = async () => {
     if (!pendingUpd) return;
     setUpdating(true);
-    try { await api.applyUpdates(pendingUpd.components, pendingUpd.app?.installerUrl ?? null, pendingUpd.app?.installerSha256 ?? null); }
+    try { await api.applyUpdates(pendingUpd.components, !!pendingUpd.app, !!settings?.general.includePrerelease); }
     catch (e) { flash((e as Error).message); setUpdating(false); setPendingUpd(null); }
   };
 

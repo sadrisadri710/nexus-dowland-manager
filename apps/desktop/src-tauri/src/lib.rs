@@ -146,6 +146,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
+            std::thread::spawn(commands::sweep_update_dirs);
             let data_dir = app.path().app_data_dir()?;
             // Kurulumla gelen tarayıcı eklentisini sabit klasöre eşitle (güncellemede yenilenir).
             if let Ok(res) = app.path().resource_dir() {

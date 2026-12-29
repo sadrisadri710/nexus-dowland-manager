@@ -281,7 +281,7 @@ impl Tools {
             self.set_busy(None);
             r
         } else {
-            Err(NexusError::Other("video aracı sistemde ayrıca kurulu (PATH). Onu kendi yöntemiyle güncelleyin ya da kaldırıp Nexus'un kurmasına izin verin.".into()))
+            Err(NexusError::Other("Video bileşeni bilgisayarınızda ayrıca kurulu; onu kendi yöntemiyle güncelleyin ya da kaldırıp Nexus'un kurmasına izin verin.".into()))
         }
     }
 

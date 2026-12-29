@@ -533,29 +533,41 @@ pub async fn check_all_updates(state: State<'_, AppState>, include_prerelease: b
 /// Onaydan sonra: bileşenleri günceller; uygulama güncellemesi varsa kurulumu indirip (özet doğrulanarak)
 /// sessiz kurar ve uygulamayı yeniden başlatır. Yalnız uygulamanın kendi sürüm sayfasındaki dosya kabul edilir.
 #[tauri::command]
-pub async fn apply_updates(app: tauri::AppHandle, state: State<'_, AppState>, components: bool, installer_url: Option<String>, installer_sha256: Option<String>) -> CmdResult<()> {
+pub async fn apply_updates(app: tauri::AppHandle, state: State<'_, AppState>, components: bool, app_update: bool, include_prerelease: bool) -> CmdResult<()> {
     let engine = state.engine.clone();
     if components {
         engine.update_ytdlp().await.map_err(ui)?;
     }
-    if let Some(url) = installer_url {
+    if app_update {
+        // Adres ve özet arayüzden alınmaz: yayın burada yeniden okunur.
+        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+        let info = nexus_core::update::check(&client, include_prerelease).await.map_err(ui)?;
+        let (Some(url), Some(want)) = (info.installer_url.filter(|_| info.available), info.installer_sha256) else {
+            return Err("Güncelleme dosyası doğrulanamadı; kurulum yapılmadı.".into());
+        };
         let repo = format!("https://github.com/{}/releases/download/", nexus_core::brand::brand().update_repo);
         if !url.starts_with(&repo) {
             return Err("Güncelleme adresi beklenen yerden değil; kurulum yapılmadı.".into());
         }
-        let client = reqwest::Client::builder().build().map_err(|e| e.to_string())?;
-        let bytes = client.get(&url).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("Güncelleme indirilemedi: {e}"))?
+        let dl = reqwest::Client::builder().timeout(std::time::Duration::from_secs(600)).build().map_err(|e| e.to_string())?;
+        let bytes = dl.get(&url).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("Güncelleme indirilemedi: {e}"))?
             .bytes().await.map_err(|e| format!("Güncelleme indirilemedi: {e}"))?;
-        if let Some(want) = installer_sha256 {
-            let got = nexus_core::update::sha256_hex(&bytes);
-            if !got.eq_ignore_ascii_case(&want) {
-                return Err("Güncelleme dosyası doğrulanamadı; kurulum yapılmadı.".into());
-            }
+        if !nexus_core::update::sha256_hex(&bytes).eq_ignore_ascii_case(&want) {
+            return Err("Güncelleme dosyası doğrulanamadı; kurulum yapılmadı.".into());
         }
-        let path = std::env::temp_dir().join("nexus-guncelleme-setup.exe");
+        // Her seferinde rastgele adlı yeni bir klasör; bir sonraki açılışta silinir.
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let rand = nexus_core::update::sha256_hex(format!("{nanos}-{}-{want}", std::process::id()).as_bytes());
+        let dir = std::env::temp_dir().join(format!("{UPDATE_DIR_PREFIX}{}", &rand[..16]));
+        // create_dir: klasör zaten varsa (önceden yerleştirilmişse) hata verir, üzerine yazılmaz.
+        std::fs::create_dir(&dir).map_err(|e| format!("Güncelleme kaydedilemedi: {e}"))?;
+        let path = dir.join("nexus-setup.exe");
         std::fs::write(&path, &bytes).map_err(|e| format!("Güncelleme kaydedilemedi: {e}"))?;
-        // /P: kullanıcıya soru sormadan ilerleme göstererek kurar, /R: bitince uygulamayı yeniden açar.
-        std::process::Command::new(&path).args(["/P", "/R", "/UPDATE"]).spawn().map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
+        // /P: soru sormadan ilerleme göstererek kurar, /R: bitince uygulamayı yeniden açar.
+        if let Err(e) = std::process::Command::new(&path).args(["/P", "/R", "/UPDATE"]).spawn() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(format!("Kurulum başlatılamadı: {e}"));
+        }
         app.exit(0);
         return Ok(());
     }
@@ -563,6 +575,21 @@ pub async fn apply_updates(app: tauri::AppHandle, state: State<'_, AppState>, co
         app.restart();
     }
     Ok(())
+}
+
+pub const UPDATE_DIR_PREFIX: &str = "nexus-guncelleme-";
+
+/// Önceki güncellemelerden kalan kurulum klasörlerini siler (uygulama açıldıysa kurulum bitmiştir).
+pub fn sweep_update_dirs() {
+    let tmp = std::env::temp_dir();
+    let _ = std::fs::remove_file(tmp.join("nexus-guncelleme-setup.exe"));
+    if let Ok(rd) = std::fs::read_dir(&tmp) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with(UPDATE_DIR_PREFIX) && e.path().is_dir() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
 }
 
 // ---------------- pano ----------------

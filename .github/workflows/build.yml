@@ -43,6 +43,13 @@ jobs:
       NEXUS_BUILD_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Ara derlemelerde sürüm olarak son etiketi kullan (güncelleme denetimi denenebilsin)
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          last=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+          echo "Son etiket: ${last:-yok}"
+          if [ -n "$last" ]; then echo "NEXUS_BUILD_TAG=$last" >> "$GITHUB_ENV"; fi
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
