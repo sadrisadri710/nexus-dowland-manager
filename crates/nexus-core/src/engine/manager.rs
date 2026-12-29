@@ -663,7 +663,17 @@ impl Engine {
                 let r = tokio::task::spawn_blocking(move || trash::delete(&p2)).await;
                 match r {
                     Ok(Ok(())) => {}
-                    Ok(Err(e)) => return Err(NexusError::Other(format!("Dosya Geri Dönüşüm Kutusu'na taşınamadı ({e}); dosya ve kayıt yerinde bırakıldı."))),
+                    Ok(Err(e)) => {
+                        // Ham sistem iletisi yerine anlaşılır neden (ayrıntı günlüğe).
+                        tracing::warn!("çöpe taşıma başarısız: {e}");
+                        let raw = e.to_string();
+                        let why = if raw.contains("-2144927705") || raw.contains("80270027") || raw.contains("32)") || raw.to_ascii_lowercase().contains("used by another process") {
+                            "Dosya başka bir programda açık; kapatıp yeniden deneyin."
+                        } else {
+                            "Dosya Geri Dönüşüm Kutusu'na taşınamadı."
+                        };
+                        return Err(NexusError::Other(format!("{why} Dosya ve kayıt yerinde bırakıldı.")));
+                    }
                     Err(e) => return Err(NexusError::Other(format!("Dosya Geri Dönüşüm Kutusu'na taşınamadı ({e})."))),
                 }
             }

@@ -34,6 +34,15 @@ function duration(sec: number | null): string {
   const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
+/** Dil kodunu Türkçe adıyla gösterir ("en" → "İngilizce"); bilinmiyorsa sitenin verdiği ad. */
+function langName(code: string, fallback: string): string {
+  try {
+    const n = new Intl.DisplayNames(["tr"], { type: "language" }).of(code.replace(/-orig$/, ""));
+    if (n && n !== code) return n.charAt(0).toLocaleUpperCase("tr") + n.slice(1);
+  } catch { /* geçersiz kod */ }
+  return fallback || code;
+}
+
 function pickQuality(info: SiteInfo, pref: string): string {
   const q = info.qualities;
   if (pref === "audio" && q.some((x) => x.id === "audio")) return "audio";
@@ -255,7 +264,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
           {!!site.subtitles?.length && <div className="mt-2"><Field label="Altyazı (SRT)">
             <select className="field" value={subLang} onChange={(e) => setSubLang(e.target.value)}>
               <option value="">İndirme</option>
-              {site.subtitles.map((t) => { const v = `${t.lang}${t.auto ? ":auto" : ""}`; return <option key={v} value={v}>{t.name}{t.auto ? " (otomatik)" : ""}</option>; })}
+              {site.subtitles.map((t) => { const v = `${t.lang}${t.auto ? ":auto" : ""}`; return <option key={v} value={v}>{langName(t.lang, t.name)}{t.auto ? " (otomatik)" : ""}</option>; })}
             </select>
           </Field></div>}
         </div>}
