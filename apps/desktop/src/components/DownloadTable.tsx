@@ -23,7 +23,7 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
   if (items.length === 0) {
     return (
       <div className="card flex flex-col items-center justify-center gap-3 py-20 text-center fade-in">
-        <div className="rounded-2xl surface-2 p-4 text-accent"><Inbox size={28} /></div>
+        <div className="deco-hat-host"><div className="rounded-2xl surface-2 p-4 text-accent"><Inbox size={28} /></div></div>
         <div className="text-sm font-semibold">{emptyText}</div>
         <div className="max-w-sm text-xs muted">“Yeni İndirme” ile bir adres ekleyin veya panodaki bağlantıyı yapıştırın.</div>
       </div>

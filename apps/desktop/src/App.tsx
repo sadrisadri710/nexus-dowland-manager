@@ -46,6 +46,12 @@ function resolveTheme(pref: string | undefined): "dark" | "light" {
   return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+// Dönem temasındaki kar yağışı: sabit, rastgele görünen 28 tane (CSS ile canlandırılır).
+const SNOW = Array.from({ length: 28 }, (_, i) => {
+  const r = (n: number) => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
+  return { left: `${(r(1) * 100).toFixed(1)}%`, "--s": `${(2 + r(2) * 4).toFixed(1)}px`, "--d": `${(9 + r(3) * 12).toFixed(1)}s`, "--w": `${(-r(4) * 20).toFixed(1)}s`, "--x": `${((r(5) - 0.5) * 80).toFixed(0)}px`, opacity: 0.35 + r(6) * 0.5 } as React.CSSProperties;
+});
+
 export default function App() {
   const nav = useNavPrefs();
   const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
@@ -317,6 +323,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
+      <div className="snowfall" aria-hidden>{SNOW.map((f, i) => <i key={i} style={f} />)}</div>
       {inTauri && <TitleBar title={info?.productName ?? "Nexus Download Manager"} />}
     <div className={`app-shell flex min-h-0 flex-1${inTauri ? " with-titlebar" : ""}`}>
       <Sidebar onEditMenu={() => { setSettingsTab("menu"); setView("settings"); }} view={view} onChange={(v) => { if (v === "history") setHistoryErrors(false); if (v === "settings") setSettingsTab(undefined); setView(v); }} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />

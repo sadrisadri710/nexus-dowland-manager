@@ -31,7 +31,12 @@ pub struct SeasonalTheme {
     /// Boşsa tüm diller; ör. ["tr"] yalnız Türkçe kullananlara.
     #[serde(default)]
     pub languages: Vec<String>,
+    /// Uygulamada hazır süslemeler; bilinmeyenler atılır.
+    #[serde(default)]
+    pub decorations: Vec<String>,
 }
+
+pub const DECORATIONS: [&str; 3] = ["santa-hat", "snow-cap", "snowfall"];
 
 #[derive(Deserialize)]
 struct List {
@@ -83,6 +88,10 @@ pub fn pick(list: &[SeasonalTheme], today: NaiveDate, language: &str) -> Option<
         .filter(|t| t.languages.is_empty() || t.languages.iter().any(|l| l == language))
         .find(|t| date(&t.starts).is_some_and(|a| a <= today) && date(&t.ends).is_some_and(|b| today <= b))
         .cloned()
+        .map(|mut t| {
+            t.decorations.retain(|d| DECORATIONS.contains(&d.as_str()));
+            t
+        })
 }
 
 async fn get_limited(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
@@ -164,7 +173,7 @@ mod tests {
         SeasonalTheme {
             id: id.into(), name: "Yılbaşı".into(), prompt: None, starts: a.into(), ends: b.into(), mode: "dark".into(),
             accent: "#ff4f6d".into(), accent2: "#ffd36b".into(), base: [10, 14, 30], image: format!("{id}.jpg"),
-            sha256: "a".repeat(64), languages: vec![],
+            sha256: "a".repeat(64), languages: vec![], decorations: vec!["santa-hat".into(), "<script>".into()],
         }
     }
 
@@ -172,7 +181,9 @@ mod tests {
     fn picks_by_date_and_validates() {
         let d = |s| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
         let list = vec![t("yilbasi-2027", "2026-12-28", "2027-01-05"), t("bayram", "2027-03-19", "2027-03-23")];
-        assert_eq!(pick(&list, d("2026-12-30"), "tr").unwrap().id, "yilbasi-2027");
+        let p = pick(&list, d("2026-12-30"), "tr").unwrap();
+        assert_eq!(p.id, "yilbasi-2027");
+        assert_eq!(p.decorations, vec!["santa-hat".to_string()], "bilinmeyen süsleme atılır");
         assert_eq!(pick(&list, d("2027-01-06"), "tr"), None);
         let mut bad = t("x", "2026-12-28", "2027-01-05");
         bad.image = "../x.jpg".into();

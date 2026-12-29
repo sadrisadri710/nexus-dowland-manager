@@ -65,7 +65,7 @@ export function Sidebar({ view, onChange, counts, productName, onEditMenu }: {
   return (
     <aside className="app-panel flex w-60 shrink-0 flex-col" style={{ background: "var(--surface)" }}>
       <div className="flex items-center gap-2.5 px-5 py-5">
-        <img src="/logo.svg" className="h-8 w-8" alt="" />
+        <span className="deco-hat-host"><img src="/logo.svg" className="h-8 w-8" alt="" /></span>
         <div className="leading-tight">
           <div className="text-[13px] font-bold tracking-wide">{productName.split(" ")[0].toUpperCase()}</div>
           <div className="text-[11px] muted">{productName.split(" ").slice(1).join(" ")}</div>

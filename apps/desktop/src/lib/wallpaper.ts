@@ -53,11 +53,14 @@ export interface WallPrefs {
 
 export interface SeasonalPrefs {
   id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb;
+  /** Uygulamada hazır süslemeler: santa-hat, snow-cap, snowfall */
+  decorations?: string[];
   /** Dönem teması açılmadan önceki tema kimliği */
   prev: string;
 }
 
 export const SEASONAL_ID = "donem";
+export const DECORATIONS = ["santa-hat", "snow-cap", "snowfall"];
 
 const KEY = "nexus.wallpaper";
 const DEFAULTS: WallPrefs = { id: "", alpha: {}, blur: 16, dim: 0.15, custom: null };
@@ -122,6 +125,8 @@ export function apply() {
   const el = document.documentElement;
   const t = activeTheme();
   const vars = ["--wall-image", "--wall-dim", "--wall-blur", "--surface", "--surface-2", "--border", "--bg", "--surface-solid", "--color-accent", "--color-violet", "--color-accent-strong", "--text", "--muted", "--shell", "--accent-text"];
+  const deco = t && t.id === SEASONAL_ID ? (prefs.seasonal?.decorations ?? []).filter((d) => DECORATIONS.includes(d)) : [];
+  if (deco.length) el.dataset.deco = deco.join(" "); else delete el.dataset.deco;
   if (!t) {
     delete el.dataset.wall;
     for (const v of vars) el.style.removeProperty(v);
@@ -215,13 +220,13 @@ export function markSeasonalAsked(id: string) {
 }
 
 /** Kullanıcı kabul etti: görseli saklar ve temayı dönem sonuna kadar açar. */
-export async function startSeasonal(t: { id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb }, image: string) {
+export async function startSeasonal(t: { id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb; decorations?: string[] }, image: string) {
   if (!/^data:image\/(jpeg|png|webp);base64,/.test(image)) throw new Error("Tema görseli geçersiz.");
   await idbPut(image, "donem");
   seasonalUrl = image;
   const prev = prefs.id === SEASONAL_ID ? (prefs.seasonal?.prev ?? "") : prefs.id;
   markSeasonalAsked(t.id);
-  setWallPrefs({ id: SEASONAL_ID, seasonal: { id: t.id, name: t.name, ends: t.ends, mode: t.mode, accent: t.accent, accent2: t.accent2, base: t.base, prev } });
+  setWallPrefs({ id: SEASONAL_ID, seasonal: { id: t.id, name: t.name, ends: t.ends, mode: t.mode, accent: t.accent, accent2: t.accent2, base: t.base, decorations: (t.decorations ?? []).filter((d) => DECORATIONS.includes(d)), prev } });
 }
 
 /** Dönem temasını bitirir; kullanıcı arada başka tema seçmediyse önceki temaya döner. */

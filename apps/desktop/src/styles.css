@@ -136,3 +136,27 @@ html[data-wall] select.field option { background: var(--surface-solid); }
 html, body { -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
 input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: text; user-select: text; }
 img { -webkit-user-drag: none; }
+
+/* ---------- Dönem süslemeleri (yalnız dönem teması açıkken; data-deco) ---------- */
+.deco-hat-host { position: relative; display: inline-flex; }
+html[data-deco~="santa-hat"] .deco-hat-host::after {
+  content: ""; position: absolute; top: -42%; left: -22%; width: 78%; aspect-ratio: 64 / 52;
+  background: url("/donem/santa-hat.svg") center / contain no-repeat; transform: rotate(-14deg); pointer-events: none;
+}
+html[data-deco~="snow-cap"] .btn-primary { position: relative; }
+html[data-deco~="snow-cap"] .btn-primary::before {
+  content: ""; position: absolute; left: -2px; right: -2px; top: -7px; height: 13px;
+  background: url("/donem/snow-cap.svg") center / 100% 100% no-repeat; pointer-events: none;
+}
+.snowfall { display: none; }
+html[data-deco~="snowfall"] .snowfall { display: block; position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+.snowfall i {
+  position: absolute; top: -12px; width: var(--s, 4px); height: var(--s, 4px); border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8); filter: blur(0.4px);
+  animation: nx-snow var(--d, 12s) linear var(--w, 0s) infinite;
+}
+@keyframes nx-snow {
+  from { transform: translate3d(0, -12px, 0); }
+  to { transform: translate3d(var(--x, 30px), 105vh, 0); }
+}
+@media (prefers-reduced-motion: reduce) { html[data-deco~="snowfall"] .snowfall { display: none; } }
