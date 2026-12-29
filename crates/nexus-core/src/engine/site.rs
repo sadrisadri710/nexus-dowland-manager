@@ -710,7 +710,7 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| NexusError::Other(format!("yt-dlp başlatılamadı: {e}")))?;
+        .map_err(|e| NexusError::Other(format!("video aracı başlatılamadı: {e}")))?;
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     let err_task = tokio::spawn(async move {
@@ -794,7 +794,7 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
     ctx.progress.phase.store(2, Ordering::Release);
     let produced = match out_file.filter(|p| p.is_file()) {
         Some(p) => p,
-        None => largest_file(work).ok_or_else(|| NexusError::Other("yt-dlp bitti ama çıktı dosyası bulunamadı.".into()))?,
+        None => largest_file(work).ok_or_else(|| NexusError::Other("video aracı bitti ama çıktı dosyası bulunamadı.".into()))?,
     };
     // Altyazıda dil de adda kalır: "v.tr.srt" → "Video adı.tr.srt".
     let is_sub = quality_of(&d.media_kind).and_then(subtitle_choice).is_some();

@@ -131,3 +131,8 @@ html[data-wall] select.field option { background: var(--surface-solid); }
 }
 .tb-close:hover { color: #fff; background: color-mix(in srgb, #e5484d 88%, transparent); box-shadow: none; }
 .app-shell.with-titlebar { padding-top: 0; }
+
+/* Arayüz yazıları seçilemez/kopyalanamaz; yazı alanları ve açıkça seçilebilir yerler hariç */
+html, body { -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: text; user-select: text; }
+img { -webkit-user-drag: none; }

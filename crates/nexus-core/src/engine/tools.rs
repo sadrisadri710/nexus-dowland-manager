@@ -241,7 +241,7 @@ impl Tools {
             }
         }
         let ytdlp = ytdlp.ok_or_else(|| {
-            NexusError::Other("Video siteleri için yt-dlp gerekli ama bulunamadı. Ayarlar > Video siteleri bölümünden kurabilirsiniz.".into())
+            NexusError::Other("Video siteleri için video aracı gerekli ama bulunamadı. Ayarlar > Video siteleri bölümünden kurabilirsiniz.".into())
         })?;
         let mut ffmpeg_dir = self.find_ffmpeg(s);
         if ffmpeg_dir.is_none() && s.auto_install && cfg!(windows) {
@@ -272,7 +272,7 @@ impl Tools {
             self.set_busy(None);
             r
         } else {
-            Err(NexusError::Other("yt-dlp sistemde ayrıca kurulu (PATH). Onu kendi yöntemiyle güncelleyin ya da kaldırıp Nexus'un kurmasına izin verin.".into()))
+            Err(NexusError::Other("video aracı sistemde ayrıca kurulu (PATH). Onu kendi yöntemiyle güncelleyin ya da kaldırıp Nexus'un kurmasına izin verin.".into()))
         }
     }
 
@@ -290,12 +290,12 @@ impl Tools {
         } else if cfg!(target_os = "linux") {
             "yt-dlp_linux"
         } else {
-            return Err(NexusError::Other("Bu işletim sistemi için yt-dlp otomatik kurulamıyor; PATH'e kurun.".into()));
+            return Err(NexusError::Other("Bu işletim sistemi için video aracı otomatik kurulamıyor; PATH'e kurun.".into()));
         };
         self.set_busy(Some("yt-dlp indiriliyor…"));
         tokio::fs::create_dir_all(&self.dir).await?;
         let sums = fetch_text(client, &format!("{YTDLP_BASE}/SHA2-256SUMS")).await?;
-        let want = sum_for(&sums, asset).ok_or_else(|| NexusError::Other(format!("yt-dlp özet dosyasında {asset} yok.")))?;
+        let want = sum_for(&sums, asset).ok_or_else(|| NexusError::Other(format!("video aracı özet dosyasında {asset} yok.")))?;
         let tmp = self.dir.join(format!("{asset}.indiriliyor"));
         download_verified(client, &format!("{YTDLP_BASE}/{asset}"), &tmp, &want).await?;
         if asset.ends_with(".zip") {
@@ -312,7 +312,7 @@ impl Tools {
             let _ = std::fs::remove_file(&tmp);
             res?;
             if !dest.join(exe("yt-dlp")).is_file() {
-                return Err(NexusError::Other("yt-dlp paketinde yt-dlp.exe yok.".into()));
+                return Err(NexusError::Other("video aracı paketinde araç dosyası yok.".into()));
             }
             std::fs::write(self.dir.join("yt-dlp.current"), &name)?;
             // Eski sürümleri temizle (çalışıyorsa silinemez, bir dahaki kurulumda denenir).
@@ -342,7 +342,7 @@ impl Tools {
         self.set_busy(Some("ffmpeg indiriliyor (~95 MB)…"));
         tokio::fs::create_dir_all(&self.dir).await?;
         let sums = fetch_text(client, &format!("{FFMPEG_BASE}/checksums.sha256")).await?;
-        let want = sum_for(&sums, FFMPEG_ZIP).ok_or_else(|| NexusError::Other("ffmpeg özet dosyasında paket yok.".into()))?;
+        let want = sum_for(&sums, FFMPEG_ZIP).ok_or_else(|| NexusError::Other("birleştirme aracı özet dosyasında paket yok.".into()))?;
         let zip = self.dir.join("ffmpeg.zip.indiriliyor");
         download_verified(client, &format!("{FFMPEG_BASE}/{FFMPEG_ZIP}"), &zip, &want).await?;
         self.set_busy(Some("ffmpeg açılıyor…"));
@@ -372,7 +372,7 @@ impl Tools {
             .find_map(|l| l.trim().strip_prefix("Hash").map(|r| r.trim_start_matches([' ', ':']).trim().to_ascii_lowercase()))
             .or_else(|| sum_for(&txt, DENO_ZIP))
             .filter(|h| h.len() == 64)
-            .ok_or_else(|| NexusError::Other("Deno özet dosyası okunamadı.".into()))?;
+            .ok_or_else(|| NexusError::Other("yardımcı çalıştırıcı özet dosyası okunamadı.".into()))?;
         let zip = self.dir.join("deno.zip.indiriliyor");
         download_verified(client, &format!("{DENO_BASE}/{DENO_ZIP}"), &zip, &want).await?;
         let dest = self.dir.clone();

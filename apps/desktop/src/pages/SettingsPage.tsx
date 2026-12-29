@@ -232,15 +232,15 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
           </>}
           {tab === "video" && <>
             <div className="py-2 text-[12px] muted">
-              YouTube ve yt-dlp'nin desteklediği 1.000'den fazla sitedeki videolar indirilebilir. Görüntü ve ses ayrı geldiğinde ffmpeg ile birleştirilir;
-              YouTube'un sınamaları için bir JavaScript çalıştırıcısı (Deno veya Node.js 22+) kullanılır. DRM korumalı içerik ve canlı yayınlar indirilmez.
+              YouTube ve 1.000'den fazla sitedeki videolar indirilebilir. Görüntü ve ses ayrı geldiğinde birleştirme aracıyla tek dosya yapılır;
+              YouTube'un sınamaları için yardımcı bir çalıştırıcı kullanılır. DRM korumalı içerik ve canlı yayınlar indirilmez.
               Sitelerin kullanım şartlarına ve içerik haklarına uymak kullanıcının sorumluluğundadır.
             </div>
             <Toggle label="Video siteleri desteği" checked={s.videoSites.enabled} onChange={(v) => set("videoSites", { enabled: v })} />
             <Toggle label="Eksik araçları resmî kaynaktan otomatik indir (SHA-256 doğrulamalı)" checked={s.videoSites.autoInstall} onChange={(v) => set("videoSites", { autoInstall: v })} />
-            <Toggle label="yt-dlp'yi haftada bir otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
+            <Toggle label="Video aracını haftada bir otomatik güncelle" checked={s.videoSites.autoUpdate} onChange={(v) => set("videoSites", { autoUpdate: v })} />
             <Toggle label="Tarayıcı oturumunu kullan (üyelere özel / yaş sınırlı videolar)"
-              hint="Video tarayıcıdan (uzantıyla) gönderildiğinde o sitenin çerezleri yt-dlp'ye verilir; böylece YouTube'da 'Katıl' ile erişebildiğiniz videolar da iner. Çerezler diske kalıcı yazılmaz, yalnızca indirme süresince geçici bir dosyada tutulup silinir. Uygulamaya elle yapıştırılan adreslerde oturum kullanılamaz."
+              hint="Video tarayıcıdan (uzantıyla) gönderildiğinde o sitenin çerezleri video aracına verilir; böylece YouTube'da 'Katıl' ile erişebildiğiniz videolar da iner. Çerezler diske kalıcı yazılmaz, yalnızca indirme süresince geçici bir dosyada tutulup silinir. Uygulamaya elle yapıştırılan adreslerde oturum kullanılamaz."
               checked={s.videoSites.useBrowserCookies} onChange={(v) => set("videoSites", { useBrowserCookies: v })} />
             <Field label="Varsayılan kalite">
               <select className="field" value={s.videoSites.defaultQuality} onChange={(e) => set("videoSites", { defaultQuality: e.target.value })}>
@@ -248,22 +248,22 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
                 <option value="1080">En çok 1080p</option><option value="720">En çok 720p</option><option value="480">En çok 480p</option><option value="audio">Yalnızca ses</option>
               </select>
             </Field>
-            <Field label="ffmpeg klasörü (isteğe bağlı)" hint="Boşsa Nexus'un araç klasörü, sonra PATH aranır. Bilgisayarınızda zaten ffmpeg varsa seçerek ~200 MB indirmeden kurtulursunuz.">
+            <Field label="Birleştirme aracı klasörü (gelişmiş, isteğe bağlı)" hint="Boşsa Nexus kendi araç klasörünü kullanır. Bilgisayarınızda bu araç zaten kuruluysa klasörünü seçerek ~200 MB indirmeden kurtulursunuz.">
               <div className="flex gap-2">
                 <input className="field" value={s.videoSites.ffmpegDir} onChange={(e) => set("videoSites", { ffmpegDir: e.target.value })} placeholder="Otomatik" />
                 <button className="btn btn-ghost" onClick={pickFfmpeg}><FolderOpen size={15} /></button>
               </div>
             </Field>
             <div className="mt-3 rounded-xl surface-2 p-3 text-[12px] space-y-1">
-              <div><span className="muted">yt-dlp:</span> {tools?.ytdlp ? <>{tools.ytdlpVersion ?? "?"} <span className="muted font-mono">({tools.ytdlp})</span></> : <span className="text-wait">kurulu değil</span>}</div>
-              <div><span className="muted">ffmpeg:</span> {tools?.ffmpeg ? <span className="font-mono">{tools.ffmpeg}</span> : <span className="text-wait">bulunamadı (görüntü+ses birleştirme için gerekli)</span>}</div>
-              <div><span className="muted">JavaScript çalıştırıcısı:</span> {tools?.jsRuntime ?? <span className="text-wait">bulunamadı (YouTube için gerekli)</span>}</div>
-              <div className="muted">Araç klasörü: <span className="font-mono">{tools?.toolsDir}</span></div>
+              <div><span className="muted">Video aracı:</span> {tools?.ytdlp ? <>hazır, sürüm {tools.ytdlpVersion ?? "?"}</> : <span className="text-wait">kurulu değil</span>}</div>
+              <div><span className="muted">Birleştirme aracı:</span> {tools?.ffmpeg ? <span>hazır</span> : <span className="text-wait">bulunamadı (görüntü+ses birleştirme için gerekli)</span>}</div>
+              <div><span className="muted">Yardımcı çalıştırıcı:</span> {tools?.jsRuntime ? <span>hazır</span> : <span className="text-wait">bulunamadı (YouTube için gerekli)</span>}</div>
+              
               {tools?.busy && <div className="text-wait">{tools.busy}</div>}
             </div>
             <div className="flex flex-wrap items-center gap-2 py-3">
               <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.installTools, "Araçlar hazır.")}>Eksik araçları kur</button>
-              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.updateYtdlp, "yt-dlp güncellendi.")}>yt-dlp'yi şimdi güncelle</button>
+              <button className="btn btn-ghost" disabled={toolBusy} onClick={() => toolAction(api.updateYtdlp, "Video aracı güncellendi.")}>Video aracını şimdi güncelle</button>
               {toolMsg && <span className="text-[12px] muted">{toolMsg}</span>}
             </div>
           </>}
@@ -299,6 +299,12 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
               <div className="muted">Veri klasörü: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dataDir}</span></div>
               <div className="muted">Veritabanı: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dbPath}</span> (şema v{info.schemaVersion})</div>
               <div className="muted">Platform: {info.platform}</div>
+              <details className="pt-2 text-[12px] muted">
+                <summary className="cursor-pointer">Açık kaynak lisansları</summary>
+                <p className="mt-1.5">Nexus aşağıdaki açık kaynak bileşenleri kullanır; her biri kendi lisansıyla dağıtılır:
+                  Tauri (MIT / Apache-2.0), React (MIT), SQLite (kamu malı), yt-dlp (Unlicense), FFmpeg (LGPL / GPL), Deno (MIT).
+                  Video ve birleştirme araçları ayrı programlar olarak, yalnız gerektiğinde ve kaynaklarından doğrulanarak indirilir.</p>
+              </details>
               <div className="flex flex-wrap items-center gap-2 pt-3">
                 <button className="btn btn-ghost" disabled={checking} onClick={() => {
                   setChecking(true); setError(null);

@@ -515,3 +515,19 @@ pub async fn check_update(include_prerelease: bool) -> CmdResult<nexus_core::upd
         .map_err(|e| e.to_string())?;
     nexus_core::update::check(&client, include_prerelease).await.map_err(ui)
 }
+
+// ---------------- pano ----------------
+// Pano, WebView'in tarayıcı izni yerine doğrudan uygulama tarafından okunur/yazılır:
+// "http://tauri.localhost şunu yapmak istiyor" gibi bir izin penceresi çıkmaz.
+
+#[tauri::command]
+pub fn clipboard_read() -> CmdResult<String> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| format!("Pano açılamadı: {e}"))?;
+    Ok(cb.get_text().unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn clipboard_write(text: String) -> CmdResult<()> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| format!("Pano açılamadı: {e}"))?;
+    cb.set_text(text).map_err(|e| format!("Panoya kopyalanamadı: {e}"))
+}

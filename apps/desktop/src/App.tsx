@@ -155,16 +155,18 @@ export default function App() {
     return () => clearTimeout(t);
   }, [afterDone]);
 
-  const pasteUrl = useCallback(async () => {
+  const pasteUrl = useCallback(async (fromShortcut = false) => {
     let text = "";
-    try { text = (await navigator.clipboard.readText()).trim(); } catch { /* izin yoksa boş aç */ }
-    setNewUrl(/^(https?|ftps?):\/\//i.test(text) ? text : "");
+    try { text = (await api.clipboardRead()).trim(); } catch { /* pano okunamazsa boş aç */ }
+    const ok = /^(https?|ftps?):\/\//i.test(text);
+    if (fromShortcut && !ok) { flash("Panoda indirme bağlantısı yok."); return; }
+    setNewUrl(ok ? text : "");
   }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest("input,textarea,select");
       if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); setNewUrl(""); }
-      if (e.ctrlKey && e.key.toLowerCase() === "v" && !typing && newUrl === null) { e.preventDefault(); pasteUrl(); }
+      if (e.ctrlKey && e.key.toLowerCase() === "v" && !typing && newUrl === null) { e.preventDefault(); pasteUrl(true); }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -193,7 +195,7 @@ export default function App() {
           return;
         }
         case "details": setDetailId(d.id); return;
-        case "copy": await navigator.clipboard.writeText(d.url); flash("Adres panoya kopyalandı."); return;
+        case "copy": await api.clipboardWrite(d.url); flash("Adres panoya kopyalandı."); return;
         case "reveal": await revealItemInDir(`${d.saveDir}${d.saveDir.includes("\\") ? "\\" : "/"}${d.fileName}`); return;
       }
       reload();
@@ -267,7 +269,7 @@ export default function App() {
       <div className="app-panel app-main flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && FILTERS[view] == null) setView("all"); }}
           totalSpeed={totalSpeed} theme={theme} wallOn={!!wall.id} onToggleTheme={toggleTheme}
-          onNew={() => setNewUrl("")} onPaste={pasteUrl}
+          onNew={() => setNewUrl("")} onPaste={() => pasteUrl()}
           notice={unseenErrors} onBell={() => { setUnseenErrors(0); setHistoryErrors(true); setView("history"); }} />
         <main className="flex-1 overflow-y-auto px-6 py-6">
           {update && (

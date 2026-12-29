@@ -206,6 +206,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::finished_log,
+            commands::clipboard_read,
+            commands::clipboard_write,
             commands::clear_finished_log,
             commands::clear_errors,
             commands::remove_many,

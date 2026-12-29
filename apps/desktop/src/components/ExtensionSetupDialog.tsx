@@ -37,7 +37,7 @@ export function ExtensionSetupDialog({ onClose }: { onClose: () => void }) {
 
   const copyPath = async () => {
     if (!info?.path) return;
-    await navigator.clipboard.writeText(info.path).catch(() => {});
+    await api.clipboardWrite(info.path).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -45,7 +45,7 @@ export function ExtensionSetupDialog({ onClose }: { onClose: () => void }) {
   // Tarayıcılar eklentiler sayfasını komut satırından açmaz: adresi panoya kopyalayıp tarayıcıyı açarız.
   const openPage = async () => {
     setError(null);
-    await navigator.clipboard.writeText(page).catch(() => {});
+    await api.clipboardWrite(page).catch(() => {});
     setUrlCopied(true);
     api.openExtensionsPage(browser).catch((e) => setError(e.message));
   };
