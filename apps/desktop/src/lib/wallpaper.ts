@@ -10,6 +10,8 @@ export interface WallTheme {
   mode: "dark" | "light";
   /** Okunurluk için en az karartma */
   minDim?: number;
+  /** Arka plan açık/parlaksa soluk yazıyı aç */
+  brightMuted?: boolean;
   accent: string;
   accent2: string;
   /** Panellerin temel rengi */
@@ -25,7 +27,7 @@ export const WALL_THEMES: WallTheme[] = [
   { id: "neon", name: "Neon şehir", src: "/temalar/neon.jpg", mode: "dark", accent: "#29e7ff", accent2: "#ff3fb4", base: [14, 8, 34] },
   { id: "gece", name: "Gece şehri", src: "/temalar/gece-sehri.svg", mode: "dark", accent: "#ffc86b", accent2: "#8fa2ff", base: [9, 14, 38] },
   { id: "orman", name: "Sisli orman", src: "/temalar/sisli-orman.svg", mode: "light", accent: "#2f6b4f", accent2: "#7c9c88", base: [246, 250, 246] },
-  { id: "gunbatimi", name: "Gün batımı denizi", src: "/temalar/gun-batimi.svg", mode: "dark", accent: "#ff9e6e", accent2: "#7cc4ff", base: [10, 36, 58], minDim: 0.3 },
+  { id: "gunbatimi", name: "Gün batımı denizi", src: "/temalar/gun-batimi.svg", mode: "dark", accent: "#ff9e6e", accent2: "#7cc4ff", base: [10, 36, 58], minDim: 0.3, brightMuted: true },
   { id: "kagit", name: "Kâğıt ve mürekkep", src: "/temalar/kagit.svg", mode: "light", accent: "#c0563b", accent2: "#3f5b9a", base: [255, 252, 245] },
 ];
 
@@ -122,8 +124,10 @@ export function apply() {
   // Açık zeminde vurgu rengini yazı için koyulaştır (okunurluk, en az ~4.5:1)
   const [ah, as] = rgbToHsl(parseHex(t.accent));
   el.style.setProperty("--accent-text", dark ? t.accent : hex(hslToRgb([ah, Math.max(as, 0.45), 0.36])));
-  if (!dark) { el.style.setProperty("--text", "#1b2133"); el.style.setProperty("--muted", "#555e74"); }
-  else { el.style.removeProperty("--text"); el.style.removeProperty("--muted"); }
+  // Soluk yazı: panel saydamlaştıkça ya da tema açık tonluysa daha belirgin
+  const clear = a < 0.5;
+  if (!dark) { el.style.setProperty("--text", clear ? "#10141f" : "#1b2133"); el.style.setProperty("--muted", clear ? "#363d50" : "#555e74"); }
+  else { el.style.removeProperty("--text"); el.style.setProperty("--muted", t.brightMuted || clear ? "#c9d2e2" : "#9aa6bb"); }
 }
 
 // ---------------- kendi görselin ----------------

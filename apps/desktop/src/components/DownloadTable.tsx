@@ -32,7 +32,7 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
   return (
     <div className="card overflow-hidden fade-in">
       <div className="overflow-auto">
-        <table className="w-full min-w-[1040px] text-[13px]">
+        <table className="dl-table w-full min-w-[1040px] text-[13px]">
           <thead>
             <tr className="border-b hairline text-left text-[11px] uppercase tracking-wider muted">
               {COLS.map((c, i) => <th key={i} className={`px-4 py-3 font-semibold${i === COLS.length - 1 ? " sticky-actions" : ""}${i === COLS.length - 2 ? " col-folder" : ""}`}>{c}</th>)}

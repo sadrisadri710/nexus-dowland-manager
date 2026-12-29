@@ -109,3 +109,8 @@ html[data-wall] select.field option { background: var(--surface-solid); }
 
 /* Dar pencerede Klasör sütunu eylem düğmelerinin altında kalmasın */
 @media (max-width: 1440px) { .col-folder { display: none; } }
+@media (max-width: 1440px) {
+  .dl-table { min-width: 900px; }
+  .dl-table th, .dl-table td { padding-left: .6rem; padding-right: .6rem; }
+  .dl-table td.w-40 { width: 8rem; }
+}
