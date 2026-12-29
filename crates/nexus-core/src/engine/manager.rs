@@ -890,7 +890,7 @@ impl Engine {
             video: s.video_sites.clone(),
             proxy_url: proxy_url(&s),
             client: self.client.read().unwrap().clone(),
-            headers: self.extra_headers.lock().unwrap().get(&d.id).cloned().unwrap_or_default(),
+            headers: with_page_headers(self.extra_headers.lock().unwrap().get(&d.id).cloned().unwrap_or_default(), d.referrer.as_deref(), matches!(d.media_kind.as_str(), "hls" | "dash")),
             db: self.db.clone(),
             limiters: vec![self.global.clone(), self.queue_limiter(&qid, queue_limit), active.limiter.clone()],
             cancel: active.cancel.clone(),
@@ -1012,4 +1012,20 @@ mod tests {
         assert!(!in_window(600, Some(1380), Some(420)));
         assert!(in_window(5, None, None));
     }
+}
+
+/// Akış (HLS/DASH) parçaları da sayfanın Referer ve Origin başlıklarıyla istenir; birçok site
+/// bunlar olmadan 403/404 döndürür (tarayıcı ve IDM de gönderir). Yeniden başlatmadan sonra da
+/// kayıtlı sayfa adresinden üretilir.
+fn with_page_headers(mut h: reqwest::header::HeaderMap, referrer: Option<&str>, stream: bool) -> reqwest::header::HeaderMap {
+    use reqwest::header::{HeaderValue, ORIGIN, REFERER};
+    if let Some(r) = referrer.and_then(|r| url::Url::parse(r).ok()).filter(|u| matches!(u.scheme(), "http" | "https")) {
+        if !h.contains_key(REFERER) {
+            if let Ok(v) = HeaderValue::from_str(r.as_str()) { h.insert(REFERER, v); }
+        }
+        if stream && !h.contains_key(ORIGIN) {
+            if let Ok(v) = HeaderValue::from_str(&r.origin().ascii_serialization()) { h.insert(ORIGIN, v); }
+        }
+    }
+    h
 }

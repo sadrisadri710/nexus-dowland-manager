@@ -101,7 +101,7 @@ pub async fn probe(client: &Client, raw_url: &str, referrer: Option<&str>, extra
     // Range: bytes=0-0 ile GET hem boyutu hem Range desteğini tek istekte söyler;
     // HEAD'i desteklemeyen sunucularda da çalışır.
     let mut req = client.get(u.clone()).headers(extra.clone()).header(header::RANGE, "bytes=0-0");
-    if let Some(r) = referrer {
+    if let Some(r) = referrer.filter(|_| !extra.contains_key(header::REFERER)) {
         req = req.header(header::REFERER, r);
     }
     let resp = req.send().await.map_err(net_err)?;

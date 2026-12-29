@@ -582,7 +582,7 @@ async fn fetch_segment(ctx: &JobCtx, d: &Download, url: &str, part: &Path, seg: 
         }
     }
     let mut req = ctx.client.get(url).headers(ctx.headers.clone());
-    if let Some(r) = &d.referrer {
+    if let Some(r) = d.referrer.as_ref().filter(|_| !ctx.headers.contains_key(header::REFERER)) {
         req = req.header(header::REFERER, r);
     }
     let ranged = d.resumable;

@@ -43,6 +43,16 @@ async fn handle(mut s: TcpStream, body: Arc<Vec<u8>>, c: Arc<Counters>) {
     });
     let if_range = text.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("if-range: ").map(|v| v.trim().to_string()));
 
+    // /hlsref/: sayfanın Referer ve Origin başlıkları olmadan 404 döner (birçok film sitesi gibi).
+    let mut path = path;
+    if let Some(rest) = path.strip_prefix("/hlsref/") {
+        let low = text.to_ascii_lowercase();
+        if !low.contains("\r\nreferer: https://film.example/izle/1") || !low.contains("\r\norigin: https://film.example") {
+            let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return;
+        }
+        path = format!("/hls/{rest}");
+    }
     if path.starts_with("/hls/") {
         // 5 parçalı bitmiş (VOD) HLS akışı; her parça gövdenin 1/5'i.
         let part = body.len() / 5;
@@ -438,6 +448,22 @@ async fn downloads_hls_stream() {
     assert_eq!(d.file_name, "Deneme Videosu.ts");
     let got = std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap();
     assert_eq!(sha(&got), sha(&body), "parçalar doğru sırayla birleştirilmeli");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_sends_page_referer_and_origin() {
+    let body = data(512 * 1024 + 5);
+    let (base, _c) = server(body.clone()).await;
+    let e = env();
+    let eng = engine(&e, |_| {});
+    let mut req = new(format!("{base}/hlsref/master.m3u8"));
+    req.media_kind = Some("hls".into());
+    req.referrer = Some("https://film.example/izle/1".into());
+    let d = eng.add(req).await.unwrap();
+    wait_status(&eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 30).await;
+    let d = eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(sha(&std::fs::read(std::path::Path::new(&d.save_dir).join(&d.file_name)).unwrap()), sha(&body));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
