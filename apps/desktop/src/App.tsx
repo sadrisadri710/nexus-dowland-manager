@@ -138,6 +138,14 @@ export default function App() {
     seasonChecked.current = true;
     api.seasonalTheme().then((list) => { const fresh = list.filter((o) => !seasonalAsked(o.theme.id)); if (fresh.length) { setSeasonPick(0); setSeasonOffer(fresh); } }).catch(() => {});
   }, [settings]);
+  // Ayarlar'dan yeniden açma: daha önce "Hayır" denmiş ya da bitirilmiş olsa da dönemdeki temalar gösterilir.
+  useEffect(() => {
+    const open = () => api.seasonalTheme().then((list) => {
+      if (list.length) { setSeasonPick(0); setSeasonOffer(list); } else flash("Şu an önerilecek bir dönem teması yok.");
+    }).catch(() => flash("Dönem temaları alınamadı."));
+    window.addEventListener("nexus:seasonal-offer", open);
+    return () => window.removeEventListener("nexus:seasonal-offer", open);
+  }, []);
   const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
   const answerSeason = async (use: boolean) => {
     const list = seasonOffer;

@@ -124,7 +124,9 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             </Field>
             <div className="flex items-start gap-3">
               <div className="flex-1"><Toggle checked={s.general.seasonalThemes} onChange={(v) => set("general", { seasonalThemes: v })} label="Dönem temalarını öner" hint="Yılbaşı, bayram gibi dönemlerde geçici bir tema önerilir; kabul ederseniz dönem bitince eski temanız geri gelir." /></div>
-              {wall.seasonal && <button type="button" className="btn btn-ghost mt-1" onClick={() => void endSeasonal()}>{wall.seasonal.name}: şimdi bitir</button>}
+              {wall.seasonal
+                ? <button type="button" className="btn btn-ghost mt-1" onClick={() => void endSeasonal()}>{wall.seasonal.name}: şimdi bitir</button>
+                : s.general.seasonalThemes && <button type="button" className="btn btn-ghost mt-1" onClick={() => window.dispatchEvent(new Event("nexus:seasonal-offer"))}>Dönem temalarını göster</button>}
             </div>
             <Field label="Klasik tema (görsel seçilmediğinde)">
               <select className="field" value={s.general.theme} onChange={(e) => set("general", { theme: e.target.value as Settings["general"]["theme"] })}>
