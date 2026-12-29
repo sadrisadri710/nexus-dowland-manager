@@ -310,3 +310,33 @@ async fn download_waits_for_inflight_prefetch() {
     assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
     assert_eq!(hits(), 1, "sayfa yalnız bir kez çözümlenmeli");
 }
+
+/// Birden çok video içeren sayfa yt-dlp'de liste olarak gelir; videolar seçilip eklenebilir.
+#[tokio::test]
+async fn playlist_lists_entries() {
+    let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    if !have("ffmpeg") { eprintln!("ffmpeg yok, test atlandı"); return; }
+    let e = setup(&yt).await;
+    std::fs::copy(e.root.join("src/klip.mp4"), e.root.join("src/klip2.mp4")).unwrap();
+    std::fs::write(e.root.join("src/liste.html"), "<!doctype html><html><head><title>Liste</title></head><body><video controls src=\"klip.mp4\"></video><video controls src=\"klip2.mp4\"></video></body></html>").unwrap();
+    let p = e.eng.playlist_info(&format!("{}/liste.html", e.base), None).await.unwrap();
+    assert_eq!(p.entries.len(), 2, "{p:?}");
+    assert!(p.entries.iter().all(|x| x.url.starts_with("http")));
+}
+
+/// Windows'ta yt-dlp hata metni ANSI (geçersiz UTF-8) gelebilir; kullanıcı yine doğru nedeni görmeli.
+#[cfg(unix)]
+#[tokio::test]
+async fn non_utf8_error_text_is_explained() {
+    if !have("ffmpeg") { eprintln!("ffmpeg yok, test atlandı"); return; }
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("sahte-yt-dlp");
+    std::fs::write(&fake, "#!/bin/sh\nprintf 'ERROR: [youtube] abc: Sign in to confirm you\\222re not a bot\\n' >&2\nexit 1\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let e = setup(&fake).await;
+    let d = e.eng.add(req("https://www.youtube.com/watch?v=abcdefghijk".into(), "site:720", Some("x"))).await.unwrap();
+    assert_eq!(wait(&e.eng, &d.id, &[DownloadStatus::Failed, DownloadStatus::Completed], 30).await, DownloadStatus::Failed);
+    let err = e.eng.db().get_download(&d.id).unwrap().error.unwrap_or_default();
+    assert!(err.contains("geçici olarak sınırladı"), "{err}");
+}

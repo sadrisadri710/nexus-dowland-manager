@@ -177,6 +177,30 @@ pub async fn add_download(state: State<'_, AppState>, request: NewDownload, toke
     engine.add(request).await.map_err(ui)
 }
 
+/// Oynatma listesinden seçilen videoları toplu ekler; tarayıcı oturumu (izin varsa) hepsine uygulanır.
+#[tauri::command]
+pub async fn add_many(state: State<'_, AppState>, requests: Vec<NewDownload>, token: Option<String>) -> CmdResult<usize> {
+    let pending = token.and_then(|t| state.pending.lock().unwrap().remove(&t));
+    let engine = state.engine.clone();
+    let mut n = 0;
+    let mut last_err = None;
+    for mut r in requests {
+        if let Some(p) = &pending {
+            r.cookies = p.cookies.clone();
+            r.user_agent = p.user_agent.clone();
+            r.source = p.source.clone();
+        }
+        match engine.add(r).await {
+            Ok(_) => n += 1,
+            Err(e) => last_err = Some(ui(e)),
+        }
+    }
+    match (n, last_err) {
+        (0, Some(e)) => Err(e),
+        _ => Ok(n),
+    }
+}
+
 #[tauri::command]
 pub fn discard_pending(state: State<AppState>, token: String) {
     state.pending.lock().unwrap().remove(&token);
@@ -416,6 +440,13 @@ pub async fn site_info(state: State<'_, AppState>, url: String, token: Option<St
     // Uzantıdan gelen istekte tarayıcı oturumu (izin verildiyse motor kullanır).
     let cookies = token.and_then(|t| state.pending.lock().unwrap().get(&t).and_then(|p| p.cookies.clone()));
     engine.site_info(&url, cookies.as_deref()).await.map_err(ui)
+}
+
+#[tauri::command]
+pub async fn playlist_info(state: State<'_, AppState>, url: String, token: Option<String>) -> CmdResult<nexus_core::engine::site::PlaylistInfo> {
+    let engine = state.engine.clone();
+    let cookies = token.and_then(|t| state.pending.lock().unwrap().get(&t).and_then(|p| p.cookies.clone()));
+    engine.playlist_info(&url, cookies.as_deref()).await.map_err(ui)
 }
 
 #[tauri::command]

@@ -212,10 +212,17 @@ async function toggleQualityPanel() {
   const title = videoTitle();
   const panel = document.createElement("div");
   panel.className = "panel qpanel";
-  panel.innerHTML = `<div class="h"><span class="tt"></span><span class="x">✕</span></div><div class="body"><div class="wait">Kaliteler hazırlanıyor…</div></div><div class="more">Diğer seçenekler (Nexus'ta aç)…</div>`;
+  const listId = new URL(page).searchParams.get("list");
+  panel.innerHTML = `<div class="h"><span class="tt"></span><span class="x">✕</span></div><div class="body"><div class="wait">Kaliteler hazırlanıyor…</div></div>${listId ? `<div class="more list">Oynatma listesinin tamamı (Nexus'ta seç)…</div>` : ""}<div class="more opts">Diğer seçenekler (Nexus'ta aç)…</div>`;
+  panel.querySelector(".more.list")?.addEventListener("click", async () => {
+    closeQualityPanel();
+    const listUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(listId!)}`;
+    const r = await chrome.runtime.sendMessage({ type: "download-page", url: listUrl, title: "" }).catch((e) => ({ ok: false, error: String(e) }));
+    if (!r?.ok) flashSite(`Hata: ${r?.error ?? "bilinmiyor"}`);
+  });
   panel.querySelector(".tt")!.textContent = title || "Bu video";
   panel.querySelector(".x")!.addEventListener("click", closeQualityPanel);
-  panel.querySelector(".more")!.addEventListener("click", async () => {
+  panel.querySelector(".more.opts")!.addEventListener("click", async () => {
     closeQualityPanel();
     const r = await chrome.runtime.sendMessage({ type: "download-page", url: page, title }).catch((e) => ({ ok: false, error: String(e) }));
     if (!r?.ok) flashSite(`Hata: ${r?.error ?? "bilinmiyor"}`);

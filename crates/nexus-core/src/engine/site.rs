@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::BufReader;
 
 use super::job::{JobCtx, Outcome, SegState, StopReason};
 use super::tools::{command, Resolved};
@@ -250,7 +250,8 @@ pub(crate) async fn write_private(path: &Path, text: &str) -> Result<()> {
 }
 
 fn common_args(t: &Resolved, proxy: Option<&str>) -> Vec<String> {
-    let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--no-color", "--ignore-config", "--no-mtime"].iter().map(|s| s.to_string()).collect();
+    // --encoding: Windows'ta yt-dlp boruya ANSI (cp1254) yazar; geçersiz UTF-8 satırlar okunamaz.
+    let mut a: Vec<String> = ["--no-playlist", "--no-warnings", "--no-color", "--ignore-config", "--no-mtime", "--encoding", "utf-8"].iter().map(|s| s.to_string()).collect();
     if let Some(d) = &t.ffmpeg_dir {
         a.push("--ffmpeg-location".into());
         a.push(d.display().to_string());
@@ -264,6 +265,11 @@ fn common_args(t: &Resolved, proxy: Option<&str>) -> Vec<String> {
         a.push(p.into());
     }
     a
+}
+
+/// Sitenin istek sınırı / robot doğrulaması (bu durumda başka istemciyle hemen yeniden denemek sınırı uzatır).
+pub fn is_rate_limited(low: &str) -> bool {
+    low.contains("sign in to confirm") || low.contains("not a bot") || low.contains("http error 429") || low.contains("too many requests")
 }
 
 /// yt-dlp hata metnini kullanıcıya anlaşılır Türkçe iletiye çevirir.
@@ -287,8 +293,8 @@ pub fn explain_error(stderr: &str) -> String {
         "Bu sayfada desteklenen bir video bulunamadı."
     } else if low.contains("not available") || low.contains("unavailable") {
         "Video bu bölgede veya artık mevcut değil."
-    } else if low.contains("sign in to confirm") || low.contains("bot") {
-        "Site, otomatik erişimi doğrulama istedi. Bir süre sonra tekrar deneyin ya da yt-dlp'yi güncelleyin."
+    } else if is_rate_limited(&low) {
+        "Site bu bağlantıyı geçici olarak sınırladı (çok fazla istek / robot doğrulaması). Bir süre sonra tekrar deneyin; Ayarlar > Video siteleri'nde \"Tarayıcı oturumunu kullan\" açıksa videoyu tarayıcıdan göndermek de yardımcı olur."
     } else if low.contains("http error 429") {
         "Site çok fazla istek aldığını bildirdi (429). Biraz sonra tekrar deneyin."
     } else {
@@ -324,6 +330,7 @@ pub async fn info_raw(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Opt
         match info_once(t, url, proxy, None, temp_dir, Some(FAST_YT_ARGS)).await {
             Ok((i, raw)) if i.qualities.iter().any(|q| q.height.unwrap_or(0) >= 720) => return Ok((i, raw)),
             Ok(_) => tracing::info!("hızlı YouTube istemcisi az biçim verdi, varsayılana dönülüyor"),
+            Err(e) if e.to_string().contains("geçici olarak sınırladı") => return Err(e),
             Err(e) => tracing::info!("hızlı YouTube istemcisi başarısız, varsayılana dönülüyor: {e}"),
         }
     }
@@ -381,6 +388,96 @@ fn fresh_info_json(work: &Path) -> Option<PathBuf> {
     let p = work.join(INFO_JSON);
     let age = std::fs::metadata(&p).ok()?.modified().ok()?.elapsed().ok()?;
     (age < INFO_TTL).then_some(p)
+}
+
+/// Oynatma listesindeki bir video.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistEntry {
+    pub url: String,
+    pub title: String,
+    pub duration: Option<f64>,
+    /// Önerilen dosya adı (uzantısız).
+    pub file_stem: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistInfo {
+    pub title: String,
+    pub entries: Vec<PlaylistEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlaylist {
+    title: Option<String>,
+    #[serde(default)]
+    entries: Vec<RawEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawEntry {
+    id: Option<String>,
+    url: Option<String>,
+    webpage_url: Option<String>,
+    title: Option<String>,
+    duration: Option<f64>,
+    ie_key: Option<String>,
+}
+
+/// Adres bir oynatma listesini gösteriyor mu (YouTube list=, /playlist; diğer sitelerde yt-dlp karar verir).
+pub fn looks_like_playlist(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| u.path().contains("/playlist") || u.query_pairs().any(|(k, v)| k == "list" && !v.is_empty()))
+}
+
+pub fn parse_playlist(json: &str) -> Result<PlaylistInfo> {
+    let raw: RawPlaylist = serde_json::from_str(json).map_err(|e| NexusError::Other(format!("Liste bilgisi okunamadı: {e}")))?;
+    let entries: Vec<PlaylistEntry> = raw
+        .entries
+        .into_iter()
+        .filter_map(|e| {
+            let url = e.webpage_url.or(e.url).or_else(|| match (e.ie_key.as_deref(), e.id.as_deref()) {
+                (Some("Youtube"), Some(id)) => Some(format!("https://www.youtube.com/watch?v={id}")),
+                _ => None,
+            })?;
+            if !url.starts_with("http") {
+                return None;
+            }
+            let title = e.title.filter(|t| !t.trim().is_empty() && t != "[Private video]" && t != "[Deleted video]")?;
+            Some(PlaylistEntry { file_stem: stem_for(&title), url, title, duration: e.duration })
+        })
+        .collect();
+    if entries.is_empty() {
+        return Err(NexusError::Other("Listede indirilebilir video bulunamadı.".into()));
+    }
+    Ok(PlaylistInfo { title: raw.title.unwrap_or_else(|| "Oynatma listesi".into()), entries })
+}
+
+/// Oynatma listesindeki videoları (çözümlemeden, hızlıca) listeler.
+pub async fn playlist(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option<&str>, temp_dir: &Path) -> Result<PlaylistInfo> {
+    let mut args = common_args(t, proxy);
+    args.retain(|a| a != "--no-playlist");
+    let jar = match cookies.and_then(|c| netscape_cookies(c, url)) {
+        Some(text) => {
+            tokio::fs::create_dir_all(temp_dir).await?;
+            let p = temp_dir.join(format!("liste-{}.cerez", uuid::Uuid::new_v4()));
+            write_private(&p, &text).await?;
+            args.push("--cookies".into());
+            args.push(p.display().to_string());
+            Some(p)
+        }
+        None => None,
+    };
+    args.extend(["--yes-playlist", "--flat-playlist", "-J", "--", url].iter().map(|s| s.to_string()));
+    let out = tokio::time::timeout(std::time::Duration::from_secs(180), command(&t.ytdlp).args(&args).output()).await;
+    if let Some(p) = jar {
+        let _ = tokio::fs::remove_file(p).await;
+    }
+    let out = out.map_err(|_| NexusError::Other("Liste 3 dakikada alınamadı.".into()))??;
+    if !out.status.success() {
+        return Err(NexusError::Other(explain_error(&String::from_utf8_lossy(&out.stderr))));
+    }
+    parse_playlist(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// İlerleme satırı: `NXP|durum|indirilen|toplam|tahmini_toplam|biçim`
@@ -481,6 +578,11 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
         None => None,
     };
     if !matches!(res, Some(Ok(_))) {
+        // Sayfa yeniden çözümlenecek: YouTube'da istekler arasına kısa bekleme (liste indirirken sınıra takılmamak için).
+        if is_youtube(&d.url) {
+            args.push("--sleep-requests".into());
+            args.push("1".into());
+        }
         args.push("--".into());
         args.push(d.url.clone());
         res = Some(run_process(&ctx, &id, &mut d, &tools, &args, &work).await);
@@ -507,8 +609,8 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
     let stderr = child.stderr.take().unwrap();
     let err_task = tokio::spawn(async move {
         let mut s = String::new();
-        let mut r = BufReader::new(stderr).lines();
-        while let Ok(Some(l)) = r.next_line().await {
+        let mut r = BufReader::new(stderr);
+        while let Some(l) = read_line_lossy(&mut r).await {
             if s.len() < 64 * 1024 {
                 s.push_str(&l);
                 s.push('\n');
@@ -524,12 +626,12 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
     }
     let mut per_format: HashMap<String, (u64, u64)> = HashMap::new();
     let mut out_file: Option<PathBuf> = None;
-    let mut lines = BufReader::new(stdout).lines();
+    let mut lines = BufReader::new(stdout);
     let cancelled = loop {
         tokio::select! {
             _ = ctx.cancel.cancelled() => break true,
-            l = lines.next_line() => match l {
-                Ok(Some(l)) => match parse_line(&l) {
+            l = read_line_lossy(&mut lines) => match l {
+                Some(l) => match parse_line(&l) {
                     Line::Progress { status, downloaded, total, format } => {
                         let e = per_format.entry(format).or_insert((0, 0));
                         e.0 = downloaded;
@@ -595,6 +697,22 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
     Ok(Outcome::Completed(d.clone()))
 }
 
+/// Bir satır okur; geçersiz UTF-8 baytlar (ör. Windows ANSI) işi bozmasın diye yerine konur.
+/// Akış bitince `None`.
+async fn read_line_lossy<R: tokio::io::AsyncBufRead + Unpin>(r: &mut R) -> Option<String> {
+    use tokio::io::AsyncBufReadExt as _;
+    let mut buf = Vec::new();
+    match r.read_until(b'\n', &mut buf).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                buf.pop();
+            }
+            Some(String::from_utf8_lossy(&buf).into_owned())
+        }
+    }
+}
+
 /// yt-dlp.exe (PyInstaller) asıl işi bir alt süreçte yapar; birleştirmede ffmpeg de
 /// çalışır. Yalnızca ana süreci öldürmek indirmeyi durdurmaz, bu yüzden tüm ağaç öldürülür.
 async fn kill_tree(child: &mut tokio::process::Child) {
@@ -631,6 +749,21 @@ fn largest_file(dir: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parses_youtube_flat_playlist() {
+        let j = r#"{"_type":"playlist","title":"Liste","entries":[
+            {"_type":"url","ie_key":"Youtube","id":"aaaaaaaaaaa","url":"https://www.youtube.com/watch?v=aaaaaaaaaaa","title":"Bir: ilk/video","duration":61},
+            {"_type":"url","ie_key":"Youtube","id":"bbbbbbbbbbb","title":"[Private video]"},
+            {"_type":"url","ie_key":"Youtube","id":"ccccccccccc","title":"Üç"}]}"#;
+        let p = super::parse_playlist(j).unwrap();
+        assert_eq!(p.entries.len(), 2);
+        assert_eq!(p.entries[0].file_stem.contains('/'), false);
+        assert_eq!(p.entries[1].url, "https://www.youtube.com/watch?v=ccccccccccc");
+        assert!(super::looks_like_playlist("https://www.youtube.com/playlist?list=PL1"));
+        assert!(super::looks_like_playlist("https://www.youtube.com/watch?v=x&list=PL1"));
+        assert!(!super::looks_like_playlist("https://www.youtube.com/watch?v=x"));
+    }
+
     #[test]
     fn sweeps_leftover_cookie_files() {
         let d = tempfile::tempdir().unwrap();

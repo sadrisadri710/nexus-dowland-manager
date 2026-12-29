@@ -5,7 +5,7 @@ import { Modal } from "./Modal";
 import { Field } from "./ui";
 import { api, type ExternalAdd } from "../lib/api";
 import { bytes, fileType } from "../lib/format";
-import type { ProbeResult, Queue, Settings, SiteInfo } from "../lib/types";
+import type { PlaylistInfo, ProbeResult, Queue, Settings, SiteInfo } from "../lib/types";
 
 /** Bilinen video siteleri: adres yapıştırılınca doğrudan yt-dlp ile çözülür. */
 const SITE_HOSTS = ["youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com", "dailymotion.com", "dai.ly", "x.com", "twitter.com",
@@ -17,6 +17,18 @@ export function isSitePage(u: string): boolean {
     return SITE_HOSTS.some((d) => h === d || h.endsWith("." + d));
   } catch { return false; }
 }
+/** Oynatma listesi adresi mi; `pure`: tek bir video seçili değil (yalnız liste). */
+export function playlistKind(u: string): "none" | "withVideo" | "pure" {
+  try {
+    const x = new URL(u);
+    const list = x.searchParams.get("list");
+    if (x.pathname.includes("/playlist") && list) return "pure";
+    if (list) return x.searchParams.get("v") ? "withVideo" : "pure";
+  } catch { /* geçersiz */ }
+  return "none";
+}
+const LIST_QUALITIES: [string, string][] = [["best", "En iyi"], ["2160", "2160p (4K)"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"], ["audio", "Yalnızca ses"]];
+
 function duration(sec: number | null): string {
   if (!sec) return "—";
   const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -68,10 +80,28 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   const [toolMsg, setToolMsg] = useState<string | null>(null);
   const [quality, setQuality] = useState(settings.videoSites?.defaultQuality ?? "best");
   const [forceFile, setForceFile] = useState(false);
+  // Oynatma listesi kipi
+  const [listMode, setListMode] = useState(playlistKind(initialUrl) === "pure");
+  const [list, setList] = useState<PlaylistInfo | null>(null);
+  const [listBusy, setListBusy] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [listQuality, setListQuality] = useState(settings.videoSites?.defaultQuality ?? "1080");
+  useEffect(() => {
+    const u = url.trim();
+    if (!listMode || playlistKind(u) === "none") return;
+    let alive = true;
+    setList(null); setListError(null); setListBusy(true);
+    api.playlistInfo(u, external?.token)
+      .then((p) => { if (alive) { setList(p); setPicked(new Set(p.entries.map((_, i) => i))); } })
+      .catch((e) => { if (alive) setListError((e as Error).message); })
+      .finally(() => { if (alive) setListBusy(false); });
+    return () => { alive = false; };
+  }, [url, listMode]);
 
   useEffect(() => {
     const u = url.trim();
-    if (!siteMode || !/^https?:\/\/\S+/i.test(u)) return;
+    if (!siteMode || listMode || !/^https?:\/\/\S+/i.test(u)) return;
     setSite(null); setSiteError(null);
     const my = ++seq.current;
     setSiteBusy(true);
@@ -94,7 +124,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
       }
     }, external ? 0 : 500);
     return () => { clearTimeout(t); clearInterval(poll); };
-  }, [url, siteMode]);
+  }, [url, siteMode, listMode]);
 
   // URL değiştikçe (gecikmeli) sunucudan dosya bilgilerini al.
   useEffect(() => {
@@ -124,6 +154,17 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
 
   const submit = async (startPaused: boolean) => {
     setBusy(true); setError(null);
+    if (listMode && list) {
+      try {
+        const reqs = list.entries.filter((_, i) => picked.has(i)).map((e) => ({
+          url: e.url, fileName: e.fileStem, saveDir: saveDir.trim() || null, connections, queueId, startPaused,
+          referrer: null, mediaKind: `site:${listQuality}`,
+        }));
+        await api.addMany(reqs, external?.token);
+        onAdded(); onClose();
+      } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+      return;
+    }
     try {
       await api.add({
         url: url.trim(), fileName: fileName.trim() || null, saveDir: saveDir.trim() || null,
@@ -136,20 +177,50 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   };
 
   // IDM gibi: bilgi gelmeden de başlatılabilir (varsayılan kaliteyle); bilgi gelince kalite seçilebilir.
-  const validUrl = /^(https?|ftps?):\/\/\S+/i.test(url.trim()) && (!siteMode || !!site || (siteBusy && !siteError));
+  const validUrl = listMode ? !!list && picked.size > 0 : /^(https?|ftps?):\/\/\S+/i.test(url.trim()) && (!siteMode || !!site || (siteBusy && !siteError));
   const isWebPage = !!info?.mimeType?.toLowerCase().startsWith("text/html");
   return (
     <Modal title={siteMode ? "Video sitesinden indirme" : external ? (isHls ? `Tarayıcıdan video (${isDash ? "DASH" : "HLS"})` : "Tarayıcıdan indirme") : "Yeni indirme"} onClose={() => { if (external) api.discardPending(external.token); onClose(); }} width={620} footer={<>
       <button className="btn btn-ghost" onClick={() => { if (external) api.discardPending(external.token); onClose(); }}>İptal</button>
       <button className="btn btn-ghost" disabled={!validUrl || busy} onClick={() => submit(true)} title="Listeye ekle, sonra başlat"><Clock size={15} /> Daha sonra</button>
       <button className="btn btn-primary" disabled={!validUrl || busy} onClick={() => submit(false)}>
-        {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Başlat
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} {listMode ? `${picked.size} videoyu başlat` : "Başlat"}
       </button>
     </>}>
       <Field label="İndirme adresi (URL)">
         <input autoFocus className="field font-mono text-[12px]" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
       </Field>
-      {siteMode && <>
+      {siteMode && playlistKind(url) !== "none" && <div className="my-2 flex items-center gap-2 text-[12px]">
+        {listMode
+          ? playlistKind(url) === "withVideo" && <button className="btn btn-ghost text-[12px]" onClick={() => setListMode(false)}>Yalnız bu videoyu indir</button>
+          : <button className="btn btn-ghost text-[12px]" onClick={() => setListMode(true)}><Film size={13} /> Oynatma listesinin tamamını indir…</button>}
+      </div>}
+      {siteMode && listMode && <>
+        {listBusy && <div className="my-2 flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> Liste alınıyor…</div>}
+        {listError && <div className="my-2 text-[12px] text-bad">{listError}</div>}
+        {list && <div className="my-2 rounded-xl surface-2 p-3 text-[12px]">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="min-w-0 truncate font-semibold" title={list.title}>{list.title} · {list.entries.length} video</div>
+            <button className="btn btn-ghost text-[12px]" onClick={() => setPicked(picked.size === list.entries.length ? new Set() : new Set(list.entries.map((_, i) => i)))}>
+              {picked.size === list.entries.length ? "Hiçbiri" : "Tümü"}
+            </button>
+          </div>
+          <div className="max-h-56 overflow-y-auto pr-1">
+            {list.entries.map((e, i) => <label key={i} className="flex cursor-pointer items-center gap-2 py-1">
+              <input type="checkbox" checked={picked.has(i)} onChange={() => { const n = new Set(picked); if (n.has(i)) n.delete(i); else n.add(i); setPicked(n); }} />
+              <span className="w-6 shrink-0 text-right muted tabular-nums">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate" title={e.title}>{e.title}</span>
+              <span className="shrink-0 muted tabular-nums">{duration(e.duration)}</span>
+            </label>)}
+          </div>
+          <div className="mt-2"><Field label="Kalite (her video için; yoksa en yakın düşük kalite)">
+            <select className="field" value={listQuality} onChange={(e) => setListQuality(e.target.value)}>
+              {LIST_QUALITIES.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+            </select>
+          </Field></div>
+        </div>}
+      </>}
+      {siteMode && !listMode && <>
         {siteBusy && <div className="my-2 flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> {toolMsg ?? "Kaliteler alınıyor… Beklemeden Başlat'a basarsanız varsayılan kaliteyle iner."}</div>}
         {siteError && <div className="my-2 text-[12px] text-bad">{siteError}</div>}
         {site && <div className="my-2 rounded-xl surface-2 p-3 text-[12px]">
@@ -177,7 +248,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
       {isWebPage && <div className="my-1 flex items-center gap-2 text-[12px]"><span className="muted">Bu adres bir web sayfası.</span>
         <button className="btn btn-ghost text-[12px]" onClick={() => setSiteMode(true)}><Film size={13} /> Sayfadaki videoyu bul</button></div>}
       </>}
-      <Field label="Dosya adı"><input className="field" value={fileName} onChange={(e) => { nameEdited.current = true; setFileName(e.target.value); }} placeholder="Sunucudan alınacak" /></Field>
+      {!listMode && <Field label="Dosya adı"><input className="field" value={fileName} onChange={(e) => { nameEdited.current = true; setFileName(e.target.value); }} placeholder="Sunucudan alınacak" /></Field>}
       <Field label="Kaydedilecek klasör" hint={settings.download.useCategoryFolders ? "Boş bırakılırsa dosya türüne göre kategori klasörü seçilir." : undefined}>
         <div className="flex gap-2">
           <input className="field" value={saveDir} onChange={(e) => setSaveDir(e.target.value)} placeholder="Otomatik" />

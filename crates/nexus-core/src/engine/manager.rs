@@ -292,6 +292,19 @@ impl Engine {
         r.map_err(NexusError::Other)
     }
 
+    /// Oynatma listesindeki videolar (kullanıcı seçip toplu ekler).
+    pub async fn playlist_info(&self, url: &str, cookies: Option<&str>) -> Result<super::site::PlaylistInfo> {
+        let url = probe::validate_url(url)?;
+        let s = self.settings();
+        if !s.video_sites.enabled {
+            return Err(NexusError::Other("Video siteleri desteği Ayarlar'da kapalı.".into()));
+        }
+        let client = self.client.read().unwrap().clone();
+        let t = self.tools.ensure(&client, &s.video_sites).await?;
+        let cookies = cookies.filter(|_| s.video_sites.use_browser_cookies);
+        super::site::playlist(&t, url.as_str(), proxy_url(&s).as_deref(), cookies, &self.temp_dir()).await
+    }
+
     /// Tarayıcıda video sayfası açılınca bilgiyi arka planda hazırlar; kullanıcı düğmeye
     /// bastığında ad ve kaliteler beklemeden gelir.
     pub fn prefetch_site(self: &Arc<Self>, url: String, cookies: Option<String>) {
@@ -614,6 +627,7 @@ impl Engine {
             }
         }
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
+        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.site"))).await;
         if delete_file && d.status == DownloadStatus::Completed {
             let _ = tokio::fs::remove_file(PathBuf::from(&d.save_dir).join(&d.file_name)).await;
         }

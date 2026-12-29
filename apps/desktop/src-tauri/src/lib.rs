@@ -185,6 +185,8 @@ pub fn run() {
             commands::site_info,
             commands::extension_setup,
             commands::tool_busy,
+            commands::playlist_info,
+            commands::add_many,
             commands::open_extensions_page,
             commands::tool_status,
             commands::install_tools,

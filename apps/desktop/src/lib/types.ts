@@ -95,3 +95,5 @@ export interface UpdateInfo {
 export interface BrowserApp { id: string; name: string; exe: string; extensionsUrl: string; }
 export interface ConnectedBrowser { browser: string; extensionId: string | null; lastSeen: string | null; version: string | null; }
 export interface ExtensionSetup { path: string | null; browsers: BrowserApp[]; connected: ConnectedBrowser[]; storeExtensionId: string | null; }
+export interface PlaylistEntry { url: string; title: string; duration: number | null; fileStem: string; }
+export interface PlaylistInfo { title: string; entries: PlaylistEntry[]; }
