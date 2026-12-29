@@ -96,14 +96,16 @@ html[data-wall] body {
 }
 html[data-wall] .app-panel, html[data-wall] .card {
   backdrop-filter: blur(var(--wall-blur, 16px)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--wall-blur, 16px)) saturate(1.2);
 }
 html[data-wall] .app-panel > header { background: transparent !important; }
 /* Pencereler (iletişim kutuları) ve yapışkan eylem sütunu okunur kalsın: neredeyse opak */
 html[data-wall] .modal-card { background: var(--surface-solid); }
 /* Eylem sütunu kartla aynı buzlu cam: ayrı opak şerit köşeyi keskin göstermesin, altından kayan yazı da okunmasın */
-html[data-wall] .sticky-actions { background: var(--surface); box-shadow: none; backdrop-filter: blur(calc(var(--wall-blur, 16px) + 8px)); -webkit-backdrop-filter: blur(calc(var(--wall-blur, 16px) + 8px)); }
+html[data-wall] .sticky-actions { background: var(--surface); box-shadow: none; backdrop-filter: blur(calc(var(--wall-blur, 16px) + 8px)); }
 html[data-wall] tr:hover .sticky-actions { background: var(--surface-solid); }
 /* Pastel vurgu açık zeminde yazı olarak okunmaz: yazı/simge için koyulaştırılmış tonu kullan */
 html[data-wall] .text-accent { color: var(--accent-text, var(--color-accent)); }
 html[data-wall] select.field option { background: var(--surface-solid); }
+
+/* Dar pencerede Klasör sütunu eylem düğmelerinin altında kalmasın */
+@media (max-width: 1440px) { .col-folder { display: none; } }

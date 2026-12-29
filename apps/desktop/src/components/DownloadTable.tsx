@@ -35,7 +35,7 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
         <table className="w-full min-w-[1040px] text-[13px]">
           <thead>
             <tr className="border-b hairline text-left text-[11px] uppercase tracking-wider muted">
-              {COLS.map((c, i) => <th key={i} className={`px-4 py-3 font-semibold${i === COLS.length - 1 ? " sticky-actions" : ""}`}>{c}</th>)}
+              {COLS.map((c, i) => <th key={i} className={`px-4 py-3 font-semibold${i === COLS.length - 1 ? " sticky-actions" : ""}${i === COLS.length - 2 ? " col-folder" : ""}`}>{c}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -63,7 +63,7 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
                   <td className="px-4 py-2.5 tabular-nums">{running ? speed(s) : "—"}</td>
                   <td className="px-4 py-2.5 tabular-nums muted">{running ? eta(total == null ? null : total - done, s) : "—"}</td>
                   <td className="px-4 py-2.5">{l?.phase === "verifying" ? <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-violet" style={{ background: "color-mix(in srgb, var(--color-violet) 14%, transparent)" }}>Doğrulanıyor</span> : <StatusBadge status={d.status} />}</td>
-                  <td className="max-w-[150px] truncate px-4 py-2.5 muted" title={d.saveDir}>{d.saveDir}</td>
+                  <td className="col-folder max-w-[150px] truncate px-4 py-2.5 muted" title={d.saveDir}>{d.saveDir}</td>
                   <td className="sticky-actions px-2 py-2.5">
                     <div className="flex justify-end gap-0.5 opacity-70 group-hover:opacity-100">
                       {canStart && <Act icon={Play} title={d.status === "paused" ? "Devam ettir" : "Başlat"} onClick={() => onAction("start", d)} />}

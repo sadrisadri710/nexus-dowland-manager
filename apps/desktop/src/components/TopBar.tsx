@@ -1,9 +1,9 @@
 import { Plus, Search, Bell, Gauge, ClipboardPaste, Sun, Moon } from "lucide-react";
 import { speed } from "../lib/format";
 
-export function TopBar({ query, onQuery, totalSpeed, theme, onToggleTheme, onNew, onPaste, notice, onBell }: {
+export function TopBar({ query, onQuery, totalSpeed, theme, wallOn, onToggleTheme, onNew, onPaste, notice, onBell }: {
   query: string; onQuery: (q: string) => void; totalSpeed: number;
-  theme: "dark" | "light"; onToggleTheme: () => void; onNew: () => void; onPaste: () => void;
+  theme: "dark" | "light"; wallOn?: boolean; onToggleTheme: () => void; onNew: () => void; onPaste: () => void;
   notice: number; onBell: () => void;
 }) {
   return (
@@ -23,7 +23,7 @@ export function TopBar({ query, onQuery, totalSpeed, theme, onToggleTheme, onNew
           <Gauge size={16} className="text-accent" />
           <span className="font-semibold tabular-nums">{speed(totalSpeed)}</span>
         </div>
-        <button className="btn btn-ghost !px-2.5" onClick={onToggleTheme} title="Temayı değiştir">
+        <button className="btn btn-ghost !px-2.5" onClick={onToggleTheme} title={wallOn ? "Görsel temayı kapat, klasik temaya dön (Ayarlar > Genel'den yeniden seçilir)" : "Temayı değiştir"}>
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </button>
         <button className="btn btn-ghost relative !px-2.5" title="Hata kayıtları" onClick={onBell}>

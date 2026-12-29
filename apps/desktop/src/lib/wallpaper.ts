@@ -8,6 +8,8 @@ export interface WallTheme {
   name: string;
   src: string;
   mode: "dark" | "light";
+  /** Okunurluk için en az karartma */
+  minDim?: number;
   accent: string;
   accent2: string;
   /** Panellerin temel rengi */
@@ -23,7 +25,7 @@ export const WALL_THEMES: WallTheme[] = [
   { id: "neon", name: "Neon şehir", src: "/temalar/neon.jpg", mode: "dark", accent: "#29e7ff", accent2: "#ff3fb4", base: [14, 8, 34] },
   { id: "gece", name: "Gece şehri", src: "/temalar/gece-sehri.svg", mode: "dark", accent: "#ffc86b", accent2: "#8fa2ff", base: [9, 14, 38] },
   { id: "orman", name: "Sisli orman", src: "/temalar/sisli-orman.svg", mode: "light", accent: "#2f6b4f", accent2: "#7c9c88", base: [246, 250, 246] },
-  { id: "gunbatimi", name: "Gün batımı denizi", src: "/temalar/gun-batimi.svg", mode: "dark", accent: "#ff9e6e", accent2: "#7cc4ff", base: [10, 36, 58] },
+  { id: "gunbatimi", name: "Gün batımı denizi", src: "/temalar/gun-batimi.svg", mode: "dark", accent: "#ff9e6e", accent2: "#7cc4ff", base: [10, 36, 58], minDim: 0.3 },
   { id: "kagit", name: "Kâğıt ve mürekkep", src: "/temalar/kagit.svg", mode: "light", accent: "#c0563b", accent2: "#3f5b9a", base: [255, 252, 245] },
 ];
 
@@ -67,7 +69,11 @@ export function setWallPrefs(patch: Partial<WallPrefs>) {
 export function useWallPrefs(): WallPrefs {
   return useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => prefs);
 }
-export function alphaOf(id: string): number { return prefs.alpha[id] ?? DEFAULT_ALPHA; }
+export function alphaOf(id: string): number {
+  const t = id === CUSTOM_ID ? null : WALL_THEMES.find((x) => x.id === id);
+  const def = t ? (t.mode === "dark" ? 0.66 : 0.74) : prefs.custom ? (prefs.custom.mode === "dark" ? 0.66 : 0.74) : DEFAULT_ALPHA;
+  return prefs.alpha[id] ?? def;
+}
 export function customImageUrl(): string | null { return customUrl; }
 
 /** Etkin görsel temanın kipi (yoksa null): uygulamanın açık/koyu ayarının yerine geçer. */
@@ -97,12 +103,12 @@ export function apply() {
     for (const v of vars) el.style.removeProperty(v);
     return;
   }
-  const a = Math.min(1, Math.max(0.3, alphaOf(t.id)));
+  const a = Math.min(1, Math.max(0.15, alphaOf(t.id)));
   const dark = t.mode === "dark";
   el.dataset.wall = "on";
   el.dataset.theme = t.mode;
   el.style.setProperty("--wall-image", `url("${t.src}")`);
-  el.style.setProperty("--wall-dim", String(dark ? prefs.dim : prefs.dim * 0.5));
+  el.style.setProperty("--wall-dim", String(Math.max(dark ? prefs.dim : prefs.dim * 0.5, t.minDim ?? 0)));
   el.style.setProperty("--wall-blur", `${a >= 0.98 ? 0 : prefs.blur}px`);
   el.style.setProperty("--surface", rgba(t.base, a));
   el.style.setProperty("--bg", rgba(t.base, Math.max(0, a - 0.25)));
@@ -165,13 +171,12 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export async function setCustomImage(file: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Yalnız JPG, PNG ya da WebP görsel seçilebilir.");
   if (file.size > MAX_BYTES) throw new Error("Görsel 20 MB'tan büyük olamaz.");
-  const img = await loadImage(URL.createObjectURL(file));
+  const img = await loadImage(await readAsDataUrl(file));
   const scale = Math.min(1, 2560 / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(img.naturalWidth * scale));
   c.height = Math.max(1, Math.round(img.naturalHeight * scale));
   c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-  URL.revokeObjectURL(img.src);
   const data = c.toDataURL("image/jpeg", 0.86);
   const palette = paletteFrom(c);
   await idbPut(data);
@@ -183,6 +188,15 @@ export async function removeCustomImage() {
   await idbPut(null).catch(() => {});
   customUrl = null;
   setWallPrefs({ id: prefs.id === CUSTOM_ID ? "" : prefs.id, custom: null });
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(new Error("Görsel okunamadı."));
+    r.readAsDataURL(file);
+  });
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {

@@ -249,7 +249,7 @@ export default function App() {
       <Sidebar view={view} onChange={setView} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
       <div className="app-panel app-main flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && FILTERS[view] == null) setView("all"); }}
-          totalSpeed={totalSpeed} theme={theme} onToggleTheme={toggleTheme}
+          totalSpeed={totalSpeed} theme={theme} wallOn={!!wall.id} onToggleTheme={toggleTheme}
           onNew={() => setNewUrl("")} onPaste={pasteUrl}
           notice={unseenErrors} onBell={() => { setUnseenErrors(0); setView("history"); }} />
         <main className="flex-1 overflow-y-auto px-6 py-6">

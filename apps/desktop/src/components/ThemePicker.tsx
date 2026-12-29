@@ -17,7 +17,7 @@ export function ThemePicker() {
   };
 
   const active = p.id;
-  const alphaPct = Math.round(alphaOf(active || "_") * 100);
+  const clearPct = Math.round((1 - alphaOf(active || "_")) * 100);
 
   return (
     <div className="flex flex-col gap-3">
@@ -57,10 +57,13 @@ export function ThemePicker() {
 
       {active && <>
         <label className="flex flex-col gap-1 text-[13px]">
-          <span className="flex justify-between"><span>Panel saydamlığı</span><span className="muted tabular-nums">%{100 - alphaPct} saydam</span></span>
-          <input type="range" min={30} max={100} value={alphaPct} style={{ accentColor: "var(--color-accent)" }}
-            onChange={(e) => setWallPrefs({ alpha: { ...p.alpha, [active]: Number(e.target.value) / 100 } })} />
-          <span className="text-[11px] muted">Her tema için ayrı hatırlanır. Sağa çekince paneller opaklaşır.</span>
+          <span className="flex justify-between"><span>Panel saydamlığı</span><span className="muted tabular-nums">%{clearPct}</span></span>
+          <input type="range" min={0} max={85} value={clearPct} style={{ accentColor: "var(--color-accent)" }}
+            onChange={(e) => setWallPrefs({ alpha: { ...p.alpha, [active]: 1 - Number(e.target.value) / 100 } })} />
+          <span className="flex items-center justify-between text-[11px] muted">
+            <span>Sağa çektikçe paneller daha saydam olur. Her tema kendi ayarını hatırlar.</span>
+            {p.alpha[active] != null && <button type="button" className="underline" onClick={() => { const { [active]: _, ...rest } = p.alpha; setWallPrefs({ alpha: rest }); }}>Varsayılana dön</button>}
+          </span>
         </label>
         <label className="flex flex-col gap-1 text-[13px]">
           <span className="flex justify-between"><span>Arka plan bulanıklığı</span><span className="muted tabular-nums">{p.blur} px</span></span>
