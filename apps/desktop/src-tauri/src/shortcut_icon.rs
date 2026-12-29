@@ -56,7 +56,10 @@ foreach ($d in $dirs) {
     try {
       $l = $sh.CreateShortcut($_.FullName)
       if ($l.TargetPath -ieq $exe) {
-        if (-not $saved.ContainsKey($_.FullName)) { $saved[$_.FullName] = $l.IconLocation }
+        $old = $l.IconLocation
+        # Zaten bizim simgemizse "eski" diye kaydetme (uygulamanın kendi simgesi: ",0").
+        if ($old -like "$ico,*") { $old = ',0' }
+        if (-not $saved.ContainsKey($_.FullName)) { $saved[$_.FullName] = $old }
         $l.IconLocation = "$ico,0"; $l.Save()
       }
     } catch {}
@@ -69,30 +72,38 @@ Start-Process -FilePath ie4uinit.exe -ArgumentList '-show' -WindowStyle Hidden -
     powershell(script, &[("NX_EXE", &e), ("NX_ICO", &i), ("NX_STATE", &s)]).map(|_| ())
 }
 
-/// Saklanan eski simgeleri geri yazar; kayıt yoksa bir şey yapmaz.
+/// Saklanan eski simgeleri geri yazar. Kayıtta olmayan (taşınmış, yeniden adlandırılmış) ama
+/// hâlâ bizim simgemizi gösteren Nexus kısayolları da uygulamanın kendi simgesine döner.
 #[cfg(windows)]
-pub fn restore(state: &Path) -> Result<(), String> {
-    if !state.exists() {
-        return Ok(());
-    }
+pub fn restore(ico: &Path, state: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let script = r#"
 $ErrorActionPreference = 'Stop'
 $sh = New-Object -ComObject WScript.Shell
-$state = $env:NX_STATE
-(Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
-  try { if (Test-Path -LiteralPath $_.Name) { $l = $sh.CreateShortcut($_.Name); $l.IconLocation = [string]$_.Value; $l.Save() } } catch {}
+$exe = $env:NX_EXE; $ico = $env:NX_ICO; $state = $env:NX_STATE
+if (Test-Path -LiteralPath $state) {
+  (Get-Content -LiteralPath $state -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
+    try { if (Test-Path -LiteralPath $_.Name) { $l = $sh.CreateShortcut($_.Name); $l.IconLocation = [string]$_.Value; $l.Save() } } catch {}
+  }
+  Remove-Item -LiteralPath $state -Force
 }
-Remove-Item -LiteralPath $state -Force
+$dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'), [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'))
+foreach ($d in $dirs) {
+  if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
+  Get-ChildItem -LiteralPath $d -Filter *.lnk -Recurse -Depth 1 -ErrorAction SilentlyContinue | ForEach-Object {
+    try { $l = $sh.CreateShortcut($_.FullName); if ($l.TargetPath -ieq $exe -and $l.IconLocation -like "$ico,*") { $l.IconLocation = ',0'; $l.Save() } } catch {}
+  }
+}
 Start-Process -FilePath ie4uinit.exe -ArgumentList '-show' -WindowStyle Hidden -ErrorAction SilentlyContinue
 "#;
-    let s = state.to_string_lossy();
-    powershell(script, &[("NX_STATE", &s)]).map(|_| ())
+    let (e, i, s) = (exe.to_string_lossy(), ico.to_string_lossy(), state.to_string_lossy());
+    powershell(script, &[("NX_EXE", &e), ("NX_ICO", &i), ("NX_STATE", &s)]).map(|_| ())
 }
 
 #[cfg(not(windows))]
 pub fn apply(_ico: &Path, _state: &Path) -> Result<(), String> { Ok(()) }
 #[cfg(not(windows))]
-pub fn restore(_state: &Path) -> Result<(), String> { Ok(()) }
+pub fn restore(_ico: &Path, _state: &Path) -> Result<(), String> { Ok(()) }
 
 #[cfg(test)]
 mod tests {

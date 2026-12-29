@@ -639,7 +639,9 @@ pub fn set_seasonal_icon(app: tauri::AppHandle, name: Option<String>, sha256: Op
         _ => None,
     };
     // Masaüstü ve Başlat menüsü kısayolları da (arka planda; birkaç saniye sürebilir).
-    let (ico, state) = (dir.join("simge.ico"), dir.join("kisayol-simgeleri.json"));
+    // Görsel önbelleğinden ayrı klasör: önbellek temizliği bunlara dokunmaz.
+    let sdir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("donem-simgesi");
+    let (ico, state) = (sdir.join("simge.ico"), sdir.join("kisayol-simgeleri.json"));
     match bytes.clone() {
         Some(b) => {
             std::thread::spawn(move || {
@@ -650,8 +652,11 @@ pub fn set_seasonal_icon(app: tauri::AppHandle, name: Option<String>, sha256: Op
         }
         None => {
             std::thread::spawn(move || {
-                if let Err(e) = crate::shortcut_icon::restore(&state) { tracing::warn!("kısayol simgesi geri alınamadı: {e}"); }
-                let _ = std::fs::remove_file(&ico);
+                // Kısayollar geri yazılmadan .ico silinmez (aksi hâlde boş simge kalır).
+                match crate::shortcut_icon::restore(&ico, &state) {
+                    Ok(()) => { let _ = std::fs::remove_file(&ico); }
+                    Err(e) => tracing::warn!("kısayol simgesi geri alınamadı: {e}"),
+                }
             });
         }
     }
