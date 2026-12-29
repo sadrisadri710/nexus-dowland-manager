@@ -495,7 +495,9 @@ impl Engine {
             ("hls" | "dash", Some((stem, ext))) if ext.eq_ignore_ascii_case("m3u8") || ext.eq_ignore_ascii_case("mpd") => format!("{stem}.mp4"),
             _ => name,
         };
-        let category = classify(&name, &cats);
+        // Altyazı videonun yanına (Video klasörüne) iner ki oynatıcı kendiliğinden bulsun.
+        let is_sub = super::site::quality_of(&media_kind).and_then(super::site::subtitle_choice).is_some();
+        let category = if is_sub && cats.iter().any(|c| c.id == "video") { "video".to_string() } else { classify(&name, &cats) };
         let save_dir = match req.save_dir.filter(|d| !d.trim().is_empty()) {
             Some(d) => d,
             None => {

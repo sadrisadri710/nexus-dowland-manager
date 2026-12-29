@@ -17,12 +17,20 @@ async function reloadIfStale() {
     const { id } = (await r.json()) as { id?: string };
     if (!id || id === __BUILD_ID__) return;
     const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
-    if (reloadedFor === id) return;
+    if (reloadedFor === id || native.busy) return;
     await chrome.storage.local.set({ reloadedFor: id });
     chrome.runtime.reload();
   } catch { /* build.json yoksa (geliştirme) sorun değil */ }
 }
 void reloadIfStale();
+// Tarayıcı açıkken arka plan betiği uzun yaşayabilir: güncellemeyi ara ara ve uygulamaya bağlanınca da denetle.
+let lastStaleCheck = Date.now();
+function checkStaleSoon() {
+  if (Date.now() - lastStaleCheck < 30_000) return;
+  lastStaleCheck = Date.now();
+  void reloadIfStale();
+}
+setInterval(checkStaleSoon, 60_000);
 
 // ---------------- yardımcılar ----------------
 
@@ -397,6 +405,7 @@ export type BgMessage =
   | { type: "prefetch-page"; url: string };
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
+  checkStaleSoon();
   (async () => {
     switch (msg.type) {
       case "get-build":

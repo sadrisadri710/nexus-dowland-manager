@@ -67,7 +67,7 @@ const CSS_TEXT = `
 .hide { color: #8a9bbf; font-size: 11px; padding: 0 2px 0 4px; }
 .hide:hover { color: #e6ecf8; }
 .panel { position: fixed; left: 20px; top: 20px; z-index: 2147483647; width: 340px; min-width: 260px; min-height: 150px;
-  max-width: min(640px, 90vw); max-height: 85vh; overflow: auto; resize: both; box-sizing: border-box;
+  max-width: min(640px, 90vw); max-height: 85vh; scrollbar-width: thin; scrollbar-color: #2a3d6b #0b1630; color-scheme: dark; overflow: auto; resize: both; box-sizing: border-box;
   background: #0b1630; color: #e6ecf8; border: 1px solid #1a2b52; border-radius: 14px; padding: 10px;
   font: 13px "Segoe UI", system-ui, sans-serif; box-shadow: 0 18px 48px -12px rgba(0,0,0,.7); }
 .h { font-weight: 700; padding: 4px 6px 10px; display: flex; justify-content: space-between; gap: 8px; cursor: move; user-select: none; }

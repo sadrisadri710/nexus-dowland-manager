@@ -172,11 +172,21 @@ pub fn sweep_orphan_temp(temp_dir: &Path, known_ids: &std::collections::HashSet<
     let mut freed = 0u64;
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        let stem = name.split('.').next().unwrap_or("");
-        if uuid::Uuid::parse_str(stem).is_err() || stem.len() != 36 || known_ids.contains(stem) {
+        // Yalnız Nexus'un kendi geçici adları: <uuid>.part / .joined (dosya), <uuid>.site / .hls / .dash (klasör).
+        // Geçici klasör kullanıcının başka dosyalarını da içerebilir; başka hiçbir şeye dokunulmaz.
+        let Some((stem, ext)) = name.split_once('.') else { continue };
+        if stem.len() != 36 || uuid::Uuid::parse_str(stem).is_err() || known_ids.contains(stem) {
             continue;
         }
         let p = e.path();
+        let ok = match ext {
+            "part" | "joined" => p.is_file(),
+            "site" | "hls" | "dash" => p.is_dir(),
+            _ => false,
+        };
+        if !ok {
+            continue;
+        }
         if p.is_dir() {
             freed += dir_size(&p);
             let _ = std::fs::remove_dir_all(&p);
@@ -718,12 +728,16 @@ mod tests {
         std::fs::create_dir(d.path().join(format!("{gone}.site"))).unwrap();
         std::fs::write(d.path().join(format!("{gone}.site/v.f137.mp4")), b"12345").unwrap();
         std::fs::write(d.path().join("kullanici-dosyasi.mp4"), b"x").unwrap();
+        std::fs::write(d.path().join(format!("{gone}.jpg")), b"resim").unwrap();
+        std::fs::write(d.path().join(format!("{gone}.part.bak")), b"y").unwrap();
         let known: std::collections::HashSet<String> = [kept.to_string()].into();
         assert_eq!(sweep_orphan_temp(d.path(), &known), 9);
         assert!(d.path().join(format!("{kept}.part")).exists());
         assert!(!d.path().join(format!("{gone}.part")).exists());
         assert!(!d.path().join(format!("{gone}.site")).exists());
         assert!(d.path().join("kullanici-dosyasi.mp4").exists());
+        assert!(d.path().join(format!("{gone}.jpg")).exists(), "UUID adlı kullanıcı dosyası silinmemeli");
+        assert!(d.path().join(format!("{gone}.part.bak")).exists());
     }
     #[test]
     fn plans() {

@@ -567,16 +567,22 @@ pub async fn playlist(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Opt
 const PROGRESS_TEMPLATE: &str =
     "download:NXP|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(info.format_id)s|%(progress.filename)s";
 const FILE_PRINT: &str = "after_move:NXF|%(filepath)s";
+/// İndirme başlamadan seçilen biçimlerin toplam boyutu (görüntü + ses): ilerleme baştan doğru olsun.
+const SIZE_PRINT: &str = "before_dl:NXT|%(filesize,filesize_approx)s";
 
 #[derive(Debug, PartialEq)]
 pub enum Line {
     Progress { status: String, downloaded: u64, total: Option<u64>, format: String },
     File(PathBuf),
+    Total(u64),
     Other,
 }
 
 pub fn parse_line(l: &str) -> Line {
     let l = l.trim_end_matches(['\r', '\n']);
+    if let Some(rest) = l.strip_prefix("NXT|") {
+        return rest.trim().parse::<f64>().ok().filter(|v| *v > 0.0).map(|v| Line::Total(v as u64)).unwrap_or(Line::Other);
+    }
     if let Some(rest) = l.strip_prefix("NXF|") {
         return Line::File(PathBuf::from(rest.trim()));
     }
@@ -610,7 +616,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
     args.extend(format_args(&quality));
     args.extend(
         [
-            "--newline", "--progress", "--progress-template", PROGRESS_TEMPLATE, "--print", FILE_PRINT, "--continue",
+            "--newline", "--progress", "--progress-template", PROGRESS_TEMPLATE, "--print", FILE_PRINT, "--print", SIZE_PRINT, "--continue",
             "--no-overwrites", "-o",
         ]
         .iter()
@@ -741,6 +747,15 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
                         ctx.progress.total.store(shown, Ordering::Release);
                     }
                     Line::File(p) => out_file = Some(p),
+                    Line::Total(t) => {
+                        // yt-dlp'nin seçtiği biçimlerin toplamı: tahminden doğrudur.
+                        if d.total_size != Some(t) {
+                            d.total_size = Some(t);
+                            let _ = ctx.db.set_total_size(&id, t);
+                        }
+                        let got = seg.downloaded.load(Ordering::Acquire);
+                        ctx.progress.total.store(t.max(got), Ordering::Release);
+                    }
                     Line::Other => {}
                 },
                 _ => break false,
@@ -873,6 +888,9 @@ mod tests {
         let j = r#"{"title":"T","language":"tr","formats":[{"format_id":"18","ext":"mp4","height":360,"vcodec":"avc1","acodec":"mp4a"}],
             "subtitles":{"en":[{"ext":"vtt","name":"English"}],"live_chat":[{"ext":"json"}]},
             "automatic_captions":{"tr-orig":[{"ext":"vtt","name":"Turkish (Original)"}],"tr":[{"ext":"vtt","name":"Turkish"}],"de":[{"ext":"vtt","name":"German"}]}}"#;
+        assert_eq!(super::parse_line("NXT|38216447"), super::Line::Total(38216447));
+        assert_eq!(super::parse_line("NXT|12345.6"), super::Line::Total(12345));
+        assert_eq!(super::parse_line("NXT|NA"), super::Line::Other);
         let i = super::parse_info(j, "https://www.youtube.com/watch?v=x").unwrap();
         let l: Vec<_> = i.subtitles.iter().map(|s| (s.lang.as_str(), s.auto)).collect();
         assert_eq!(l, vec![("en", false), ("tr-orig", true)]);

@@ -51,6 +51,9 @@ export class NativeClient {
     return port;
   }
 
+  /** Yanıt beklenen istek var mı (eklenti bu sırada kendini yenilemesin). */
+  get busy(): boolean { return this.pending.size > 0; }
+
   async request(msg: HostRequest, timeoutMs = 8000): Promise<HostResponse> {
     const id = this.nextId++;
     const payload = { ...msg, id };
