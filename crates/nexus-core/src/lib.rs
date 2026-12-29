@@ -12,6 +12,7 @@ pub mod ipc;
 pub mod models;
 pub mod secrets;
 pub mod seasonal;
+pub mod ui_config;
 pub mod settings;
 pub mod update;
 

@@ -28,6 +28,7 @@ pub struct AppInfo {
     schema_version: i64,
     default_download_dir: String,
     platform: String,
+    update_repo: String,
 }
 
 #[tauri::command]
@@ -42,6 +43,7 @@ pub fn app_info(state: State<AppState>) -> CmdResult<AppInfo> {
         schema_version: state.db().schema_version().map_err(ui)?,
         default_download_dir: state.default_download_dir.display().to_string(),
         platform: std::env::consts::OS.into(),
+        update_repo: b.update_repo,
     })
 }
 
@@ -626,6 +628,24 @@ pub async fn seasonal_theme(app: tauri::AppHandle, state: State<'_, AppState>) -
         }
     }
     Ok(out)
+}
+
+/// Yönetici panelinde yayımlanan arayüz ayarı (ad, yazılar, yerleşim). Ulaşılamazsa son
+/// doğrulanan kopya; hiç yoksa `None` (varsayılan görünüm).
+#[tauri::command]
+pub async fn ui_config(app: tauri::AppHandle) -> CmdResult<Option<nexus_core::ui_config::UiConfig>> {
+    use tauri::Manager;
+    let cache = app.path().app_data_dir().map_err(|e| e.to_string())?.join(nexus_core::ui_config::FILE_NAME);
+    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build() else {
+        return nexus_core::ui_config::cached(&cache).map_err(|e| e.to_string());
+    };
+    Ok(nexus_core::ui_config::fetch(&client, &cache).await)
+}
+
+/// Yayından önce yönetici panelindeki taslağı denetler; yalnız geçerli dosya yayımlanabilir.
+#[tauri::command]
+pub fn ui_config_valid(config: nexus_core::ui_config::UiConfig) -> bool {
+    nexus_core::ui_config::valid(&config)
 }
 
 /// Dönem simgesini pencereye, görev çubuğuna ve tepsiye uygular; `None` uygulamanın kendi simgesine döner.

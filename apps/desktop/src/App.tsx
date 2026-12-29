@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { setAdminTab, useUiConfig } from "./lib/uiConfig";
 import { MonitorX, Pause, Play, Trash2 } from "lucide-react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DetailDialog } from "./components/DetailDialog";
@@ -146,6 +147,9 @@ export default function App() {
     window.addEventListener("nexus:seasonal-offer", open);
     return () => window.removeEventListener("nexus:seasonal-offer", open);
   }, []);
+  const ui = useUiConfig();
+  const brandTitle = ui.brand.name.trim() ? [ui.brand.name.trim(), ui.brand.subtitle.trim()].filter(Boolean).join(" ") : (info?.productName ?? "Nexus Download Manager");
+  useEffect(() => { document.title = brandTitle; }, [brandTitle]);
   const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
   const answerSeason = async (use: boolean) => {
     const list = seasonOffer;
@@ -221,6 +225,7 @@ export default function App() {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest("input,textarea,select");
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "y") { e.preventDefault(); setAdminTab(true); setSettingsTab("admin"); setView("settings"); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); setNewUrl(""); }
       if (e.ctrlKey && e.key.toLowerCase() === "v" && !typing && newUrl === null) { e.preventDefault(); pasteUrl(true); }
     };
@@ -328,15 +333,15 @@ export default function App() {
           <button className="btn btn-danger" disabled={!filtered.some((d) => d.status === "completed")} onClick={() => setClearDone(filtered.filter((d) => d.status === "completed"))}><Trash2 size={15} /> Tamamlananları sil</button>
         </div>
       } />
-      <DownloadTable items={filtered} live={live} onAction={onAction} emptyText={query ? "Aramayla eşleşen indirme yok." : "Bu listede indirme yok."} />
+      <DownloadTable items={filtered} live={live} onAction={onAction} emptyText={query ? t("list.noMatch") : t("list.empty")} />
     </div>
   );
 
   return (
     <div className="flex h-full flex-col">
       <div className="snowfall" aria-hidden>{SNOW.map((f, i) => <i key={i} style={f} />)}</div>
-      {inTauri && <TitleBar title={info?.productName ?? "Nexus Download Manager"} />}
-    <div className={`app-shell flex min-h-0 flex-1${inTauri ? " with-titlebar" : ""}`}>
+      {inTauri && <TitleBar title={brandTitle} />}
+    <div className={`app-shell flex min-h-0 flex-1${inTauri ? " with-titlebar" : ""}${ui.layout.sidebar === "right" ? " flex-row-reverse" : ""}`}>
       <Sidebar onEditMenu={() => { setSettingsTab("menu"); setView("settings"); }} view={view} onChange={(v) => { if (v === "history") setHistoryErrors(false); if (v === "settings") setSettingsTab(undefined); setView(v); }} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
       <div className="app-panel app-main flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && viewFilter(view) == null) setView("all"); }}

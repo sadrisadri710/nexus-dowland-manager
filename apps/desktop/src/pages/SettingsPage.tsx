@@ -12,15 +12,18 @@ import type { AppInfo, Category, Queue, Settings, SiteRule, ToolStatus, UpdateIn
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
 import { ErrorNote, Field, PageHeader, Toggle } from "../components/ui";
+import { AdminPanel } from "../components/AdminPanel";
+import { setAdminTab, useAdminTab } from "../lib/uiConfig";
 
 const TABS = [
   ["general", "Genel"], ["menu", "Sol menü"], ["connection", "Bağlantı"], ["download", "İndirme"], ["speed", "Hız"],
-  ["filetypes", "Dosya türleri"], ["browser", "Tarayıcı"], ["video", "Video siteleri"], ["proxy", "Proxy"], ["about", "Hakkında"],
+  ["filetypes", "Dosya türleri"], ["browser", "Tarayıcı"], ["video", "Video siteleri"], ["proxy", "Proxy"], ["about", "Hakkında"], ["admin", "Yönetici"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 export function SettingsPage({ settings, info, onSaved, categories = [], queues = [], initialTab }: { initialTab?: string; settings: Settings; info: AppInfo | null; onSaved: (s: Settings) => void; categories?: Category[]; queues?: Queue[] }) {
   const wall = useWallPrefs();
+  const adminOn = useAdminTab();
   const [tab, setTab] = useState<Tab>((TABS.some(([k]) => k === initialTab) ? initialTab : "general") as Tab);
   const [s, setS] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +113,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
       <ErrorNote message={error} />
       <div className="flex gap-5">
         <div className="w-44 shrink-0 space-y-0.5">
-          {TABS.map(([id, label]) => (
+          {TABS.filter(([id]) => id !== "admin" || adminOn).map(([id, label]) => (
             <button key={id} onClick={() => setTab(id)}
               className={`w-full rounded-lg px-3 py-2 text-left text-[13px] font-medium ${tab === id ? "surface-2" : "muted hover:bg-[var(--surface-2)]"}`}>
               {label}
@@ -292,6 +295,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
               {proxyMsg && <span className="text-[12px] muted">{proxyMsg}</span>}
             </div>
           )}
+          {tab === "admin" && adminOn && <AdminPanel info={info} onHide={() => { setAdminTab(false); setTab("general"); }} />}
           {tab === "menu" && <MenuEditor categories={categories} queues={queues} />}
           {tab === "about" && info && (
             <div className="space-y-1.5 py-3 text-[13px]">

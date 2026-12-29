@@ -20,6 +20,11 @@ const tr = {
   "status.cancelled": "İptal edildi",
   "status.scheduled": "Zamanlandı",
   "status.retrying": "Yeniden deneniyor",
+  "top.new": "Yeni İndirme",
+  "top.paste": "URL Yapıştır",
+  "top.search": "İndirmelerde ara…",
+  "list.empty": "Bu listede indirme yok.",
+  "list.noMatch": "Aramayla eşleşen indirme yok.",
 } as const;
 
 const en: Record<keyof typeof tr, string> = {
@@ -43,10 +48,21 @@ const en: Record<keyof typeof tr, string> = {
   "status.cancelled": "Cancelled",
   "status.scheduled": "Scheduled",
   "status.retrying": "Retrying",
+  "top.new": "New Download",
+  "top.paste": "Paste URL",
+  "top.search": "Search downloads…",
+  "list.empty": "No downloads in this list.",
+  "list.noMatch": "No downloads match the search.",
 };
 
 export type Key = keyof typeof tr;
 const dicts: Record<string, Record<Key, string>> = { tr, en };
 let lang = "tr";
 export const setLanguage = (l: string) => { lang = dicts[l] ? l : "tr"; };
-export const t = (k: Key) => dicts[lang][k] ?? tr[k];
+export const KEYS = Object.keys(tr) as Key[];
+export const defaultText = (k: Key, l: string) => (dicts[l] ?? tr)[k] ?? tr[k];
+// Yönetici panelinde yayımlanan yazılar (dil → anahtar → yazı). Boş yazı varsayılana döner.
+let overrides: Partial<Record<string, Record<string, string>>> = {};
+export const setTextOverrides = (o: typeof overrides) => { overrides = o ?? {}; };
+export const getLanguage = () => lang;
+export const t = (k: Key) => overrides[lang]?.[k]?.trim() || dicts[lang][k] || tr[k];

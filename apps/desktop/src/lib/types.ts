@@ -56,7 +56,14 @@ export interface Settings {
 
 export interface AppInfo {
   productName: string; shortName: string; version: string; dataDir: string; dbPath: string;
-  schemaVersion: number; defaultDownloadDir: string; platform: string;
+  schemaVersion: number; defaultDownloadDir: string; platform: string; updateRepo: string;
+}
+
+export interface UiConfig {
+  version: 1;
+  brand: { name: string; subtitle: string; poweredBy: string; poweredByUrl: string };
+  texts: Partial<Record<"tr" | "en", Record<string, string>>>;
+  layout: { sidebar: "" | "left" | "right"; toolbar: string[]; toolbarHidden: string[] };
 }
 
 export interface Segment { downloadId: string; idx: number; start: number; end: number | null; downloaded: number; status: string; }

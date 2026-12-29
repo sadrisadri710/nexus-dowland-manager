@@ -210,6 +210,8 @@ pub fn run() {
             commands::finished_log,
             commands::check_all_updates,
             commands::seasonal_theme,
+            commands::ui_config,
+            commands::ui_config_valid,
             commands::set_seasonal_icon,
             commands::apply_updates,
             commands::clipboard_read,

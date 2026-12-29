@@ -60,7 +60,7 @@ struct List {
     themes: Vec<SeasonalTheme>,
 }
 
-fn base_url() -> Option<String> {
+pub(crate) fn base_url() -> Option<String> {
     let repo = crate::brand::brand().update_repo;
     (!repo.is_empty()).then(|| format!("https://raw.githubusercontent.com/{repo}/main/themes"))
 }
@@ -127,7 +127,7 @@ pub fn pick(list: &[SeasonalTheme], today: NaiveDate, language: &str) -> Option<
         })
 }
 
-async fn get_limited(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
+pub(crate) async fn get_limited(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
     let resp = client.get(url).header("User-Agent", "nexus-download-manager").send().await
         .map_err(|e| NexusError::Other(format!("Tema listesine ulaşılamadı: {e}")))?;
     if !resp.status().is_success() {

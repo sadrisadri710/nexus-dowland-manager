@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, PlaylistInfo, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo, FinishedEntry, SeasonalTheme } from "./types";
+import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, PlaylistInfo, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo, FinishedEntry, SeasonalTheme, UiConfig } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -18,6 +18,8 @@ export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   checkAllUpdates: (includePrerelease: boolean) => call<{ app: UpdateInfo | null; components: boolean }>("check_all_updates", { includePrerelease }),
   applyUpdates: (components: boolean, appUpdate: boolean, includePrerelease: boolean) => call<void>("apply_updates", { components, appUpdate, includePrerelease }),
+  uiConfig: () => call<UiConfig | null>("ui_config"),
+  uiConfigValid: (config: UiConfig) => call<boolean>("ui_config_valid", { config }),
   seasonalTheme: () => call<{ theme: SeasonalTheme; image: string; icon?: string | null }[]>("seasonal_theme"),
   setSeasonalIcon: (name: string | null, sha256: string | null) => call<boolean>("set_seasonal_icon", { name, sha256 }),
   checkUpdate: (includePrerelease: boolean) => call<UpdateInfo>("check_update", { includePrerelease }),
