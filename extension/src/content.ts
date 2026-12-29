@@ -24,8 +24,21 @@ function scan() {
       });
     }
   });
-  if (items.length) chrome.runtime.sendMessage({ type: "page-media", items }).catch(() => {});
+  if (items.length) send({ type: "page-media", items }).catch(() => {});
 }
+
+/** Eklenti yenilenince bu (eski) betiğin bağlantısı kopar; sendMessage o zaman eşzamanlı hata fırlatır.
+ *  Hata yakalanır ve kullanıcıya sayfayı yenilemesi söylenir; düğme sessizce ölmez. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function send(msg: unknown): Promise<any> {
+  try {
+    return chrome.runtime.sendMessage(msg);
+  } catch {
+    return Promise.reject(new Error("Eklenti güncellendi. Sayfayı yenileyin."));
+  }
+}
+// Eklenti güncellenip bu betik yeniden yüklendiyse eskisinin düğmesini kaldır.
+document.getElementById("nexus-dm-root")?.remove();
 
 // ---------- tek yüzer düğme ve pencere (sol alt) ----------
 // Video sitelerinde: kaliteler, oynatma listesi, diğer seçenekler (+ varsa sayfadaki diğer medya).
@@ -41,7 +54,7 @@ let mediaCount = 0;
 
 const CSS_TEXT = `
 :host { all: initial; }
-.btn { position: fixed; left: 20px; bottom: 20px; z-index: 2147483647; display: flex; align-items: center; gap: 8px;
+.btn { position: fixed; left: 20px; top: 20px; cursor: grab; z-index: 2147483647; display: flex; align-items: center; gap: 8px;
   padding: 10px 14px 10px 10px; border-radius: 14px; border: 1px solid rgba(34,211,197,.35); cursor: pointer;
   background: rgba(11,22,48,.92); color: #e6ecf8; font: 600 13px "Segoe UI", system-ui, sans-serif;
   box-shadow: 0 12px 32px -10px rgba(0,0,0,.6); backdrop-filter: blur(8px); transition: transform .15s; }
@@ -50,10 +63,14 @@ const CSS_TEXT = `
   background: linear-gradient(135deg, #22D3C5, #8B5CF6); color: #061021; }
 .cnt { background: #22D3C5; color: #061021; border-radius: 999px; padding: 0 7px; font-size: 11px; }
 .cnt:empty { display: none; }
-.panel { position: fixed; left: 20px; bottom: 74px; z-index: 2147483647; width: 340px; max-height: 65vh; overflow: auto;
+.btn:hover .lbl { color: #ff6b6b; }
+.hide { color: #8a9bbf; font-size: 11px; padding: 0 2px 0 4px; }
+.hide:hover { color: #e6ecf8; }
+.panel { position: fixed; left: 20px; top: 20px; z-index: 2147483647; width: 340px; min-width: 260px; min-height: 150px;
+  max-width: min(640px, 90vw); max-height: 85vh; overflow: auto; resize: both; box-sizing: border-box;
   background: #0b1630; color: #e6ecf8; border: 1px solid #1a2b52; border-radius: 14px; padding: 10px;
   font: 13px "Segoe UI", system-ui, sans-serif; box-shadow: 0 18px 48px -12px rgba(0,0,0,.7); }
-.h { font-weight: 700; padding: 4px 6px 10px; display: flex; justify-content: space-between; gap: 8px; }
+.h { font-weight: 700; padding: 4px 6px 10px; display: flex; justify-content: space-between; gap: 8px; cursor: move; user-select: none; }
 .h .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .x { cursor: pointer; color: #8a9bbf; }
 .it { padding: 8px; border-radius: 10px; background: #0f1d3d; margin-bottom: 6px; }
@@ -116,20 +133,28 @@ function videoTitle(): string {
 /** Düğmeyi duruma göre gösterir/gizler ve etiketini günceller. */
 let lastHref = location.href;
 async function updateButton() {
-  if (location.href !== lastHref) { lastHref = location.href; mediaCount = 0; if (panelOpen) closePanel(); }
+  if (location.href !== lastHref) { lastHref = location.href; mediaCount = 0; btnManual = null; if (panelOpen) closePanel(); }
   const site = onVideoSitePage();
-  const want = (site || mediaCount > 0) && (await buttonsAllowed());
+  const want = (site || mediaCount > 0) && hiddenHere !== location.href && (await buttonsAllowed());
   let btn = host ? root.querySelector<HTMLDivElement>(".btn") : null;
   if (!want) { btn?.remove(); if (panelOpen) closePanel(); return; }
   ensureHost();
   if (!btn) {
     btn = document.createElement("div");
     btn.className = "btn";
-    btn.innerHTML = `<span class="ic">${ICON}</span><span class="lbl"></span><span class="cnt"></span>`;
-    btn.addEventListener("click", () => (panelOpen ? closePanel() : openPanel()));
+    btn.innerHTML = `<span class="ic">${ICON}</span><span class="lbl"></span><span class="cnt"></span><span class="hide" title="Bu sayfada gizle">✕</span>`;
+    btn.title = "";
+    btn.addEventListener("click", () => {
+      if (btnDragged) { btnDragged = false; return; } // sürükleme tıklama sayılmaz
+      if (panelOpen) closePanel(); else openPanel();
+    });
+    makeDraggable(btn, btn, (x, y) => { btnManual = { x, y }; btnDragged = true; if (panelOpen && !panelManual) placePanel(); }, () => { if (btnManual) rememberButton(btnManual.x, btnManual.y); btnManual = null; });
+    btn.addEventListener("dblclick", (e) => { e.preventDefault(); resetButton(); });
+    btn.querySelector(".hide")!.addEventListener("click", (e) => { e.stopPropagation(); hiddenHere = location.href; btn!.remove(); closePanel(); });
     // Fare düğmeye gelince uygulama video bilgisini hazırlamaya başlasın (her izlenen videoda değil).
-    btn.addEventListener("mouseenter", () => { if (onVideoSitePage()) chrome.runtime.sendMessage({ type: "prefetch-page", url: location.href }).catch(() => {}); });
+    btn.addEventListener("mouseenter", () => { if (onVideoSitePage()) send({ type: "prefetch-page", url: location.href }).catch(() => {}); });
     root.append(btn);
+    schedulePlace();
   }
   btn.title = site ? "Bu sayfadaki videoyu kalite seçerek indir" : "Algılanan medyayı indir";
   if (!btn.dataset.flash) btn.querySelector(".lbl")!.textContent = site ? "Bu videoyu indir" : "İndir";
@@ -145,6 +170,141 @@ function flash(text: string) {
   setTimeout(() => { delete btn.dataset.flash; updateButton(); }, 3000);
 }
 
+// ---------- konumlandırma: düğme videonun köşesine, videonun DIŞINA; ikisi de taşınabilir ----------
+let btnManual: { x: number; y: number } | null = null;
+let panelManual: { x: number; y: number } | null = null;
+let btnDragged = false;
+let hiddenHere = "";
+const GAP = 6;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+
+/** Sayfadaki asıl video alanı (YouTube oynatıcısı ya da görünen en büyük video). */
+function mainVideo(): DOMRect | null {
+  const yt = document.querySelector<HTMLElement>("#movie_player");
+  const ytr = yt?.getBoundingClientRect();
+  if (ytr && ytr.width > 200 && ytr.height > 120) return ytr;
+  let best: DOMRect | null = null;
+  for (const v of Array.from(document.querySelectorAll("video"))) {
+    const r = v.getBoundingClientRect();
+    if (r.width >= 200 && r.height >= 120 && (!best || r.width * r.height > best.width * best.height)) best = r;
+  }
+  return best;
+}
+
+const SITE_KEY = `btnOffset:${location.hostname}`;
+let siteOffset: { dx: number; dy: number } | null = null;
+chrome.storage.local.get(SITE_KEY).then((v) => { siteOffset = (v[SITE_KEY] as typeof siteOffset) ?? null; schedulePlace(); }).catch(() => {});
+
+/** IDM gibi: düğme videonun DIŞINDA durur. Sıra: sağ üst dış, sağ alt dış, sol üst dış, altta, üstte.
+ *  Hiçbiri sığmazsa ekranın sol altı. Tam ekranda gizlenir. Kullanıcı taşıdıysa videoya göre o kaymada durur. */
+function placeButton() {
+  const btn = root?.querySelector<HTMLElement>(".btn");
+  if (!btn) return;
+  btn.style.display = document.fullscreenElement ? "none" : "";
+  if (document.fullscreenElement) return;
+  const bw = btn.offsetWidth || 170, bh = btn.offsetHeight || 44;
+  const vw = innerWidth, vh = innerHeight;
+  const r = mainVideo();
+  const onScreen = !!r && r.bottom > 0 && r.top < vh;
+  let x = 20, y = vh - bh - 20;
+  if (btnManual) {
+    ({ x, y } = btnManual);
+  } else if (r && onScreen && siteOffset) {
+    x = r.left + siteOffset.dx; y = r.top + siteOffset.dy;
+  } else if (r && onScreen) {
+    const fits = (cx: number, cy: number) =>
+      cx >= 4 && cy >= 4 && cx + bw <= vw - 4 && cy + bh <= vh - 4 &&
+      (cx + bw <= r.left || cx >= r.right || cy + bh <= r.top || cy >= r.bottom); // videoyla kesişmesin
+    const cands: [number, number][] = [
+      [r.right + 8, Math.max(r.top, 4)],          // sağ üst dış
+      [r.right + 8, r.bottom - bh],               // sağ alt dış
+      [r.left - 8 - bw, Math.max(r.top, 4)],      // sol üst dış
+      [r.right - bw, r.bottom + GAP],             // altta, sağa yaslı
+      [r.right - bw, r.top - GAP - bh],           // üstte, sağa yaslı
+    ];
+    const hit = cands.find(([cx, cy]) => fits(cx, cy));
+    if (hit) [x, y] = hit;
+  }
+  btn.style.left = `${clamp(x, 4, vw - bw - 4)}px`;
+  btn.style.top = `${clamp(y, 4, vh - bh - 4)}px`;
+}
+
+/** Kullanıcının bıraktığı yer, videoya göre kayma olarak bu site için hatırlanır. */
+function rememberButton(x: number, y: number) {
+  const r = mainVideo();
+  if (!r) return;
+  siteOffset = { dx: Math.round(x - r.left), dy: Math.round(y - r.top) };
+  chrome.storage.local.set({ [SITE_KEY]: siteOffset }).catch(() => {});
+}
+function resetButton() {
+  btnManual = null; siteOffset = null;
+  chrome.storage.local.remove(SITE_KEY).catch(() => {});
+  schedulePlace();
+}
+
+/** Pencere düğmenin yanında açılır (altta yer varsa altına, yoksa üstüne); kullanıcı taşıdıysa orada kalır. */
+function placePanel() {
+  const panel = root?.querySelector<HTMLElement>(".panel");
+  const btn = root?.querySelector<HTMLElement>(".btn");
+  if (!panel || !btn) return;
+  const pw = panel.offsetWidth, ph = panel.offsetHeight;
+  const vw = innerWidth, vh = innerHeight;
+  let x: number, y: number;
+  if (panelManual) {
+    ({ x, y } = panelManual);
+  } else {
+    const b = btn.getBoundingClientRect();
+    x = b.left;
+    // Videonun üstüne binmesin: sağda yer azsa pencereyi daraltarak sığdır (en az 260 px).
+    const v = mainVideo();
+    if (v && b.left >= v.right && b.left + pw > vw - 4) {
+      const room = vw - 4 - b.left;
+      if (room >= 260) panel.style.width = `${room}px`;
+    }
+    const below = vh - b.bottom - GAP - 4, above = b.top - GAP - 4;
+    if (ph <= below || below >= above) { y = b.bottom + GAP; if (ph > below) panel.style.height = `${Math.max(150, below)}px`; }
+    else { if (ph > above) panel.style.height = `${Math.max(150, above)}px`; y = b.top - GAP - panel.offsetHeight; }
+  }
+  panel.style.left = `${clamp(x, 4, vw - panel.offsetWidth - 4)}px`;
+  panel.style.top = `${clamp(y, 4, vh - panel.offsetHeight - 4)}px`;
+}
+
+let placeQueued = false;
+function schedulePlace() {
+  if (placeQueued) return;
+  placeQueued = true;
+  requestAnimationFrame(() => { placeQueued = false; placeButton(); if (panelOpen && !panelManual) placePanel(); });
+}
+addEventListener("scroll", schedulePlace, { capture: true, passive: true });
+addEventListener("resize", schedulePlace, { passive: true });
+document.addEventListener("fullscreenchange", schedulePlace);
+document.addEventListener("yt-navigate-finish", schedulePlace);
+setInterval(schedulePlace, 1000); // oynatıcı boyutu değişirse (sinema modu vb.)
+
+/** Fareyle sürükleme; 4 pikselden az hareket tıklama sayılır. */
+function startDrag(e: PointerEvent, el: HTMLElement, onMove: (x: number, y: number) => void, onEnd?: () => void) {
+  if (e.button !== 0) return;
+  const r = el.getBoundingClientRect();
+  const dx = e.clientX - r.left, dy = e.clientY - r.top;
+  const sx = e.clientX, sy = e.clientY;
+  let moved = false;
+  const move = (m: PointerEvent) => {
+    if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 5) return;
+    moved = true;
+    const x = clamp(m.clientX - dx, 4, innerWidth - el.offsetWidth - 4);
+    const y = clamp(m.clientY - dy, 4, innerHeight - el.offsetHeight - 4);
+    el.style.left = `${x}px`; el.style.top = `${y}px`;
+    onMove(x, y);
+  };
+  const up = () => { removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); if (moved) onEnd?.(); };
+  addEventListener("pointermove", move, true);
+  addEventListener("pointerup", up, true);
+  e.preventDefault();
+}
+function makeDraggable(handle: HTMLElement, el: HTMLElement, onMove: (x: number, y: number) => void, onEnd?: () => void) {
+  handle.addEventListener("pointerdown", (e) => { if (!(e.target as Element).closest(".hide")) startDrag(e, el, onMove, onEnd); });
+}
+
 function closePanel() {
   panelOpen = false;
   panelSeq++;
@@ -156,14 +316,36 @@ async function openPanel() {
   const my = ++panelSeq;
   const panel = document.createElement("div");
   panel.className = "panel";
+  const saved = (await chrome.storage.local.get("panelSize")).panelSize as { w?: number; h?: number } | undefined;
+  if (saved?.w && saved?.h) { panel.style.width = `${saved.w}px`; panel.style.height = `${saved.h}px`; }
   root.append(panel);
+  panelManual = null;
+  placePanel();
+  // Kullanıcının verdiği boyut hatırlanır.
+  // Yalnız kullanıcı köşeden boyutlandırınca (içerik değişince değil) kaydedilir.
+  let resizing = false;
+  panel.addEventListener("pointerdown", (e) => {
+    const r = panel.getBoundingClientRect();
+    resizing = e.clientX > r.right - 18 && e.clientY > r.bottom - 18;
+  });
+  addEventListener("pointerup", () => {
+    if (!resizing || !panel.isConnected) return;
+    resizing = false;
+    chrome.storage.local.set({ panelSize: { w: panel.offsetWidth, h: panel.offsetHeight } }).catch(() => {});
+  }, true);
+  // Başlıktan tutup taşınır.
+  panel.addEventListener("pointerdown", (e) => {
+    const h = (e.target as Element).closest(".h");
+    if (!h || (e.target as Element).closest(".x")) return;
+    startDrag(e, panel, (x, y) => { panelManual = { x, y }; });
+  });
   if (onVideoSitePage()) await renderSite(panel, my);
   else await renderMedia(panel, my, false);
 }
 
 /** Algılanan medya listesi (video sitesi sayfasında katlanmış bölüm olarak). */
 async function renderMedia(container: HTMLElement, my: number, nested: boolean) {
-  const list: MediaItem[] = (await chrome.runtime.sendMessage({ type: "get-media" }).catch(() => [])) ?? [];
+  const list: MediaItem[] = (await send({ type: "get-media" }).catch(() => [])) ?? [];
   if (my !== panelSeq) return;
   if (!nested) {
     container.innerHTML = `<div class="h"><span class="tt">Algılanan medya (${list.length})</span><span class="x">✕</span></div>`;
@@ -196,7 +378,7 @@ async function renderMedia(container: HTMLElement, my: number, nested: boolean) 
     b.disabled = !!m.blocked;
     b.addEventListener("click", async () => {
       b.disabled = true; b.textContent = "Gönderiliyor…";
-      const r = await chrome.runtime.sendMessage({ type: "download-media", url: chosen, title, kind: m.kind });
+      const r = await send({ type: "download-media", url: chosen, title, kind: m.kind });
       b.textContent = r?.ok ? "Gönderildi ✓" : "Hata";
       if (!r?.ok) { const e = document.createElement("div"); e.className = "err"; e.textContent = r?.error ?? "Bilinmeyen hata"; div.append(e); b.disabled = false; }
     });
@@ -218,13 +400,13 @@ async function renderSite(panel: HTMLElement, my: number) {
   panel.querySelector(".more.list")?.addEventListener("click", async () => {
     closePanel();
     const listUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(listId!)}`;
-    const r = await chrome.runtime.sendMessage({ type: "download-page", url: listUrl, title: "" }).catch((e) => ({ ok: false, error: String(e) }));
+    const r = await send({ type: "download-page", url: listUrl, title: "" }).catch((e) => ({ ok: false, error: String(e) }));
     if (!r?.ok) flash(`Hata: ${r?.error ?? "bilinmiyor"}`);
   });
   panel.querySelector(".more.opts")!.addEventListener("click", async () => {
     closePanel();
     // Bilinen kaliteler pencereye taşınır: pencere yt-dlp'yi beklemeden dolu açılır.
-    const r = await chrome.runtime.sendMessage({ type: "download-page", url: page, title: instant?.fileStem || title, qualities: instant?.qualities }).catch((e) => ({ ok: false, error: String(e) }));
+    const r = await send({ type: "download-page", url: page, title: instant?.fileStem || title, qualities: instant?.qualities }).catch((e) => ({ ok: false, error: String(e) }));
     if (!r?.ok) flash(`Hata: ${r?.error ?? "bilinmiyor"}`);
   });
   // Sayfadaki diğer medya (varsa) katlanmış bölüm olarak.
@@ -244,7 +426,7 @@ async function renderSite(panel: HTMLElement, my: number) {
     other.append(sec, box);
   }
   const body = panel.querySelector(".body")!;
-  const r = await chrome.runtime.sendMessage({ type: "site-qualities", url: page }).catch((e) => ({ ok: false, error: String(e) }));
+  const r = await send({ type: "site-qualities", url: page }).catch((e) => ({ ok: false, error: String(e) }));
   if (my !== panelSeq) return;
   if (r === undefined || r === null) {
     // Eski arka plan betiği bu isteği bilmiyor: eklenti güncellendi ama tarayıcı yenilemedi.
@@ -263,7 +445,7 @@ async function renderSite(panel: HTMLElement, my: number) {
     row.addEventListener("click", async () => {
       closePanel();
       flash("Gönderiliyor…");
-      const a = await chrome.runtime.sendMessage({ type: "download-page", url: page, title: r.fileStem || title, quality: q.id }).catch((e) => ({ ok: false, error: String(e) }));
+      const a = await send({ type: "download-page", url: page, title: r.fileStem || title, quality: q.id }).catch((e) => ({ ok: false, error: String(e) }));
       flash(a?.ok ? "İndirme başladı ✓" : `Hata: ${a?.error ?? "bilinmiyor"}`);
     });
     body.append(row);
@@ -291,7 +473,7 @@ document.addEventListener("loadedmetadata", scan, true);
 document.addEventListener("click", (e) => {
   if (!e.altKey) return;
   const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-  if (a?.href) chrome.runtime.sendMessage({ type: "bypass-next", url: a.href }).catch(() => {});
+  if (a?.href) send({ type: "bypass-next", url: a.href }).catch(() => {});
 }, true);
-chrome.runtime.sendMessage({ type: "get-media" }).then((l: MediaItem[]) => { mediaCount = l?.length ?? 0; updateButton(); }).catch(() => {});
+send({ type: "get-media" }).then((l: MediaItem[]) => { mediaCount = l?.length ?? 0; updateButton(); }).catch(() => {});
 void __BUILD_ID__;

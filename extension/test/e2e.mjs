@@ -50,7 +50,7 @@ const zip = Buffer.alloc(200 * 1024, 7);
 const server = http.createServer((req, res) => {
   if (req.url === "/") {
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a> <a id="dl2" href="/files/ozel.zip">ozel</a> <a id="dl3" href="/indir?id=5">uzantisiz</a><video id="v" src="/media/klip.mp4" muted></video></body></html>`);
+    res.end(`<html><head><title>Deneme Videosu</title></head><body><a id="dl" href="/files/rapor.zip">indir</a> <a id="dl2" href="/files/ozel.zip">ozel</a> <a id="dl3" href="/indir?id=5">uzantisiz</a><video id="v" src="/media/klip.mp4" muted style="display:block;width:480px;height:270px;margin:40px 20px;background:#333"></video></body></html>`);
   } else if (req.url === "/files/rapor.zip" || req.url === "/files/ozel.zip") {
     res.setHeader("content-type", "application/zip");
     res.setHeader("content-length", zip.length);
@@ -148,6 +148,13 @@ try {
   await page.bringToFront();
   await page.evaluate(() => document.getElementById("nexus-dm-root") && null);
   await page.screenshot({ path: path.join(work, "page.png") });
+  // Yüzen düğme: tıklayınca pencere düğmenin yanında açılır; düğme sürüklenebilir (ekran görüntüleriyle bakılır).
+  await page.mouse.click(560, 88);
+  await sleep(800);
+  await page.screenshot({ path: path.join(work, "panel.png") });
+  await page.mouse.move(560, 88); await page.mouse.down(); await page.mouse.move(400, 300, { steps: 8 }); await page.mouse.move(300, 450, { steps: 8 }); await page.mouse.up();
+  await sleep(500);
+  await page.screenshot({ path: path.join(work, "drag.png") });
 } catch (e) {
   check("Beklenmeyen hata", false, String(e));
 } finally {

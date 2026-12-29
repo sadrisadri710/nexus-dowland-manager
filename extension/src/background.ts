@@ -167,6 +167,14 @@ function buildMenus() {
   });
 }
 chrome.runtime.onInstalled.addListener(buildMenus);
+// Güncellemeden sonra açık sekmelerdeki eski içerik betiği bağlantısızdır: yenisini ekle (sayfa yenilemeye gerek kalmasın).
+chrome.runtime.onInstalled.addListener(async (d) => {
+  if (d.reason !== "update") return;
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }).catch(() => []);
+  for (const t of tabs) {
+    if (t.id !== undefined && !t.discarded) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }).catch(() => {});
+  }
+});
 chrome.runtime.onStartup.addListener(buildMenus);
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
