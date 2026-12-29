@@ -74,5 +74,8 @@ input, textarea, select { user-select: text; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
 
 select.field option { background: var(--surface); color: var(--text); }
-.sticky-actions { position: sticky; right: 0; background: linear-gradient(90deg, transparent, var(--surface) 18px); }
-tr:hover .sticky-actions { background: linear-gradient(90deg, transparent, var(--surface-2) 18px); }
+/* Dar pencerede eylem düğmeleri sütunların üstüne binmesin: düz zemin ve ince bir ayırıcı gölge. */
+.sticky-actions { position: sticky; right: 0; background: var(--surface); box-shadow: -10px 0 12px -10px rgba(0,0,0,.45); }
+tr:hover .sticky-actions { background: var(--surface-2); }
+.sticky-actions .extra { display: none; }
+tr:hover .sticky-actions .extra { display: inline-flex; }

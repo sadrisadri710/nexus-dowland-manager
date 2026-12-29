@@ -74,11 +74,17 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   const seq = useRef(0);
   // Video sitesi (yt-dlp) kipi
   const [siteMode, setSiteMode] = useState(external?.mediaKind === "site" || isSitePage(initialUrl));
-  const [site, setSite] = useState<SiteInfo | null>(null);
+  // Eklenti sayfadaki oynatıcıdan kaliteleri getirdiyse pencere yt-dlp'yi beklemeden dolu açılır.
+  const instantSite: SiteInfo | null = external?.qualities?.length ? {
+    title: external.fileName ?? "", site: "", pageUrl: initialUrl, duration: null, thumbnail: null, uploader: null, fileStem: external.fileName ?? "",
+    qualities: external.qualities.map((q) => ({ id: q.id, label: q.label, height: /^\d+$/.test(q.id) ? Number(q.id) : null, size: q.size ?? null, ext: q.ext ?? "mp4" })),
+  } : null;
+  const [site, setSite] = useState<SiteInfo | null>(instantSite);
+  const qualityTouched = useRef(false);
   const [siteBusy, setSiteBusy] = useState(false);
   const [siteError, setSiteError] = useState<string | null>(null);
   const [toolMsg, setToolMsg] = useState<string | null>(null);
-  const [quality, setQuality] = useState(settings.videoSites?.defaultQuality ?? "best");
+  const [quality, setQuality] = useState(instantSite ? pickQuality(instantSite, settings.videoSites?.defaultQuality ?? "1080") : settings.videoSites?.defaultQuality ?? "best");
   const [forceFile, setForceFile] = useState(false);
   // Oynatma listesi kipi
   const [listMode, setListMode] = useState(playlistKind(initialUrl) === "pure");
@@ -102,7 +108,9 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   useEffect(() => {
     const u = url.trim();
     if (!siteMode || listMode || !/^https?:\/\/\S+/i.test(u)) return;
-    setSite(null); setSiteError(null);
+    // Anında gelen kaliteler aynı adres için gösterilmeye devam eder; tam bilgi arkada tamamlanır.
+    const keepInstant = !!instantSite && u === initialUrl.trim();
+    setSite(keepInstant ? instantSite : null); setSiteError(null);
     const my = ++seq.current;
     setSiteBusy(true);
     // İlk kullanımda araçlar indirilirken ne yapıldığını göster.
@@ -112,12 +120,14 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         const r = await api.siteInfo(u, external?.token);
         if (my === seq.current) {
           setSite(r);
-          setQuality(pickQuality(r, settings.videoSites?.defaultQuality ?? "1080"));
+          // Kullanıcı kaliteyi seçtiyse ve yeni listede de varsa seçimini bozma.
+          setQuality((cur) => (qualityTouched.current && r.qualities.some((q) => q.id === cur) ? cur : pickQuality(r, settings.videoSites?.defaultQuality ?? "1080")));
           // Tarayıcıdan gelen başlık zaten gösteriliyorsa kullanıcının düzenlemesini ezme.
           setFileName((f) => (external?.fileName && f ? f : r.fileStem));
         }
       } catch (e) {
-        if (my === seq.current) setSiteError((e as Error).message);
+        // Anında kaliteler varsa indirme yine başlatılabilir (uygulama bilgiyi indirirken yeniden alır).
+        if (my === seq.current && !keepInstant) setSiteError((e as Error).message);
       } finally {
         if (my === seq.current) { setSiteBusy(false); setToolMsg(null); }
         clearInterval(poll);
@@ -221,7 +231,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         </div>}
       </>}
       {siteMode && !listMode && <>
-        {siteBusy && <div className="my-2 flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> {toolMsg ?? "Kaliteler alınıyor… Beklemeden Başlat'a basarsanız varsayılan kaliteyle iner."}</div>}
+        {siteBusy && !site && <div className="my-2 flex items-center gap-2 text-[12px] muted"><Loader2 size={13} className="animate-spin" /> {toolMsg ?? "Kaliteler alınıyor… Beklemeden Başlat'a basarsanız varsayılan kaliteyle iner."}</div>}
         {siteError && <div className="my-2 text-[12px] text-bad">{siteError}</div>}
         {site && <div className="my-2 rounded-xl surface-2 p-3 text-[12px]">
           <div className="flex items-start gap-2"><Film size={16} className="mt-0.5 shrink-0" /><div className="min-w-0">
@@ -229,7 +239,7 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
             <div className="muted">{site.site}{site.uploader ? ` · ${site.uploader}` : ""} · Süre {duration(site.duration)}</div>
           </div></div>
           <div className="mt-2"><Field label="Kalite">
-            <select className="field" value={quality} onChange={(e) => setQuality(e.target.value)}>
+            <select className="field" value={quality} onChange={(e) => { qualityTouched.current = true; setQuality(e.target.value); }}>
               {site.qualities.map((q) => <option key={q.id} value={q.id}>{q.label}{q.size ? ` · ~${bytes(q.size)}` : ""}</option>)}
             </select>
           </Field></div>

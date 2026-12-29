@@ -2,6 +2,12 @@ import { formatBytes } from "./rules.ts";
 import { loadSettings, saveSettings } from "./storage.ts";
 import type { StatusResponse } from "./protocol.ts";
 
+declare const __BUILD_ID__: string;
+// Arka plan betiği eski kaldıysa (eklenti güncellendi ama tarayıcı yenilemedi) eklentiyi yenile.
+chrome.runtime.sendMessage({ type: "get-build" }).then((r: { id?: string } | undefined) => {
+  if (r?.id !== __BUILD_ID__) chrome.runtime.reload();
+}).catch(() => chrome.runtime.reload());
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const STATES: Record<string, [string, string]> = {
   connected: ["Bağlı", "var(--ok)"],

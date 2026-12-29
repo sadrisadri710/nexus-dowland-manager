@@ -17,6 +17,7 @@ import { History } from "./pages/History";
 import { Scheduler } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/SettingsPage";
 import { api, inTauri, onAfterDone, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
+import { getDeleteChoice, setDeleteChoice } from "./lib/deleteChoice";
 import { setLanguage, t } from "./lib/i18n";
 import type { UpdateInfo, AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
@@ -35,7 +36,7 @@ function resolveTheme(pref: string | undefined): "dark" | "light" {
 }
 
 export default function App() {
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>("all");
   const [query, setQuery] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [downloads, setDownloads] = useState<Download[]>([]);
@@ -52,6 +53,18 @@ export default function App() {
   const [newUrl, setNewUrl] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Download | null>(null);
+  const [rememberDelete, setRememberDelete] = useState(false);
+  /** Siler; "dosyayla birlikte" yalnızca tamamlanmışta dosyaya dokunur (dosya Geri Dönüşüm Kutusu'na gider). */
+  const doDelete = (d: Download, withFile: boolean) => {
+    api.remove(d.id, withFile && d.status === "completed").then(reload).catch((e) => flash(e.message));
+    if (withFile && d.status === "completed") flash("Dosya Geri Dönüşüm Kutusu'na taşındı.");
+  };
+  const confirmDelete = (withFile: boolean) => {
+    if (!toDelete) return;
+    if (rememberDelete) setDeleteChoice(withFile ? "file" : "list");
+    doDelete(toDelete, withFile);
+    setToDelete(null);
+  };
   const [toast, setToast] = useState<string | null>(null);
   const [unseenErrors, setUnseenErrors] = useState(0);
   const [afterDone, setAfterDone] = useState<{ action: AfterDone; left: number } | null>(null);
@@ -158,7 +171,12 @@ export default function App() {
         case "pause": await api.pause(d.id); break;
         case "cancel": await api.cancel(d.id); break;
         case "restart": await api.restart(d.id); break;
-        case "delete": setToDelete(d); return;
+        case "delete": {
+          const remembered = getDeleteChoice();
+          if (remembered === "ask") { setRememberDelete(false); setToDelete(d); }
+          else doDelete(d, remembered === "file");
+          return;
+        }
         case "details": setDetailId(d.id); return;
         case "copy": await navigator.clipboard.writeText(d.url); flash("Adres panoya kopyalandı."); return;
         case "reveal": await revealItemInDir(`${d.saveDir}${d.saveDir.includes("\\") ? "\\" : "/"}${d.fileName}`); return;
@@ -249,10 +267,15 @@ export default function App() {
       {toDelete && (
         <Modal title="İndirmeyi sil" onClose={() => setToDelete(null)} width={460} footer={<>
           <button className="btn btn-ghost" onClick={() => setToDelete(null)}>Vazgeç</button>
-          <button className="btn btn-ghost" onClick={() => { api.remove(toDelete.id, false).then(reload).catch((e) => flash(e.message)); setToDelete(null); }}>Yalnızca listeden sil</button>
-          {toDelete.status === "completed" && <button className="btn btn-danger" onClick={() => { api.remove(toDelete.id, true).then(reload).catch((e) => flash(e.message)); setToDelete(null); }}>Dosyayla birlikte sil</button>}
+          <button className="btn btn-ghost" autoFocus onClick={() => confirmDelete(false)}>Yalnızca listeden sil</button>
+          <button className="btn btn-danger" onClick={() => confirmDelete(true)}>Dosyayla birlikte sil</button>
         </>}>
-          <p className="text-[13px]">“{toDelete.fileName}” listeden kaldırılacak. Yarım kalan geçici dosyası silinir.</p>
+          <p className="text-[13px]">“{toDelete.fileName}” listeden kaldırılacak. Yarım kalan geçici dosyası her iki durumda da silinir.
+            {toDelete.status === "completed" ? " “Dosyayla birlikte sil” dosyayı Geri Dönüşüm Kutusu'na taşır." : " İndirme bitmediği için iki seçenek de aynı sonucu verir."}</p>
+          <label className="mt-3 flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={rememberDelete} onChange={(e) => setRememberDelete(e.target.checked)} />
+            Bundan sonra bu seçimi hatırla (Ayarlar &gt; Genel'den değiştirilebilir)
+          </label>
         </Modal>
       )}
       {afterDone && (

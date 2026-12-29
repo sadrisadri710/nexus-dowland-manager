@@ -2,12 +2,27 @@
 
 import { NativeClient } from "./native.ts";
 import type { AddRequest, HostResponse, StatusResponse } from "./protocol.ts";
-import { qualitiesFromPlayer, type InstantQuality, type PlayerFormat, canonicalVideoPage, extensionOf, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
+import { qualitiesFromPlayer, type InstantQuality, type PlayerFormat, canonicalVideoPage, extensionOf, isYouTubeVideoPage, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
 import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
 
 declare const __PRODUCT__: string;
-/** Chrome Web Mağazası sürümü: mağaza kuralları gereği YouTube'a özel özellikler kapalı. */
+declare const __BUILD_ID__: string;
 const native = new NativeClient();
+
+/** Diskteki eklenti bu betikten yeniyse (güncelleme sonrası tarayıcı eskiyi çalıştırıyorsa) kendini yenile.
+ *  Sonsuz döngüye karşı aynı kimlik için yalnızca bir kez denenir. */
+async function reloadIfStale() {
+  try {
+    const r = await fetch(chrome.runtime.getURL("build.json"), { cache: "no-store" });
+    const { id } = (await r.json()) as { id?: string };
+    if (!id || id === __BUILD_ID__) return;
+    const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+    if (reloadedFor === id) return;
+    await chrome.storage.local.set({ reloadedFor: id });
+    chrome.runtime.reload();
+  } catch { /* build.json yoksa (geliştirme) sorun değil */ }
+}
+void reloadIfStale();
 
 // ---------------- yardımcılar ----------------
 
@@ -224,6 +239,11 @@ async function enrich(item: MediaItem): Promise<MediaItem> {
 async function recordMedia(tabId: number, item: MediaItem) {
   const s = await loadSettings();
   if (!s.videoDetection || tabId < 0) return;
+  // Video sitelerinde (YouTube vb.) sayfa kendisi indirilir; ağdan yakalanan parçalar/ses efektleri gürültüdür.
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab?.url && isVideoSite(tab.url)) return;
+  // Çok küçük sesler (bildirim/arayüz sesleri) listelenmez.
+  if (item.kind === "file" && item.mime?.startsWith("audio/") && item.size && item.size < 200 * 1024) return;
   const existing = (await getMedia(tabId)).find((m) => m.url === item.url);
   const list = await addMedia(tabId, existing ? item : await enrich(item));
   updateBadge(tabId, list.length);
@@ -292,10 +312,10 @@ async function siteQualities(pageUrl: string): Promise<{ ok: boolean; error?: st
 }
 
 /** Sayfadaki videoyu (YouTube vb.) uygulamaya gönderir; uygulama kalite sorar. */
-async function sendPage(pageUrl: string, title?: string, quality?: string): Promise<{ ok: boolean; error?: string }> {
+async function sendPage(pageUrl: string, title?: string, quality?: string, qualities?: InstantQuality[] | null): Promise<{ ok: boolean; error?: string }> {
   try {
     // Kalite seçildiyse (sayfadaki menüden) pencere açmadan doğrudan indir.
-    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: title?.trim() || null, referrer: null, source: "video", interactive: !quality, mediaKind: quality ? `site:${quality}` : "site" });
+    const r = await sendToApp({ url: canonicalVideoPage(pageUrl), fileName: title?.trim() || null, referrer: null, source: "video", interactive: !quality, mediaKind: quality ? `site:${quality}` : "site", qualities: quality ? null : qualities ?? null });
     if (r.type === "error") throw new Error(r.message);
     return { ok: true };
   } catch (e) {
@@ -320,7 +340,12 @@ chrome.webRequest.onHeadersReceived.addListener(
 );
 
 chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status === "loading" && change.url) { clearMedia(tabId); updateBadge(tabId, 0); }
+  // Tam yükleme ya da sayfa içi geçiş (YouTube): önceki sayfanın medyası ve sayacı sıfırlanır.
+  if (change.url) {
+    clearMedia(tabId);
+    updateBadge(tabId, 0);
+    chrome.tabs.sendMessage(tabId, { type: "media-updated", count: 0 }).catch(() => {});
+  }
 });
 chrome.tabs.onRemoved.addListener((tabId) => { clearMedia(tabId); });
 
@@ -335,14 +360,17 @@ export type BgMessage =
   | { type: "page-media"; items: { url: string; title?: string; resolution?: string; mime?: string }[] }
   | { type: "confirm-choice"; id: number; choice: "nexus" | "chrome" }
   | { type: "reconnect" }
+  | { type: "get-build" }
   | { type: "bypass-next"; url: string }
-  | { type: "download-page"; url: string; title?: string; quality?: string }
+  | { type: "download-page"; url: string; title?: string; quality?: string; qualities?: InstantQuality[] }
   | { type: "site-qualities"; url: string }
   | { type: "prefetch-page"; url: string };
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
   (async () => {
     switch (msg.type) {
+      case "get-build":
+        return { id: __BUILD_ID__ };
       case "get-state": {
         let status: StatusResponse | null = null;
         if (native.state !== "not_found") {
@@ -393,13 +421,20 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
       case "download-page": {
         const page = validUrl(msg.url)?.href;
         if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
-        return sendPage(page, msg.title, msg.quality);
+        return sendPage(page, msg.title, msg.quality, Array.isArray(msg.qualities) ? msg.qualities.slice(0, 20) : null);
       }
       case "site-qualities": {
         const page = validUrl(msg.url)?.href;
         if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
         // YouTube: kaliteler oynatıcıdan anında; uygulama arka planda hazırlansın (indirme hemen başlasın).
-        const instant = sender.tab?.id !== undefined ? await playerQualities(sender.tab.id, page) : null;
+        // Sayfa içi geçişte/reklamda oynatıcı bir an boş olabilir: 300 ms arayla en çok 3 sn dene.
+        let instant: Awaited<ReturnType<typeof playerQualities>> = null;
+        if (sender.tab?.id !== undefined && isYouTubeVideoPage(page)) {
+          for (let i = 0; i < 10 && !instant; i++) {
+            instant = await playerQualities(sender.tab.id, page);
+            if (!instant) await new Promise((r) => setTimeout(r, 300));
+          }
+        }
         if (instant) {
           void prefetchPage(page);
           return { ok: true, qualities: instant.qualities, fileStem: instant.title, instant: true };

@@ -8,10 +8,10 @@ const COLS = ["Dosya adı", "Tür", "Boyut", "İndirilen", "İlerleme", "Hız", 
 
 export type RowAction = "start" | "pause" | "cancel" | "restart" | "delete" | "reveal" | "copy" | "details";
 
-function Act({ icon: Icon, title, onClick, danger }: { icon: ComponentType<{ size?: number }>; title: string; onClick: () => void; danger?: boolean }) {
+function Act({ icon: Icon, title, onClick, danger, extra }: { icon: ComponentType<{ size?: number }>; title: string; onClick: () => void; danger?: boolean; extra?: boolean }) {
   return (
     <button title={title} onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className={`rounded-md p-1.5 muted hover:bg-[var(--surface)] ${danger ? "hover:text-bad" : "hover:text-[var(--text)]"}`}>
+      className={`${extra ? "extra " : ""}rounded-md p-1.5 muted hover:bg-[var(--surface)] ${danger ? "hover:text-bad" : "hover:text-[var(--text)]"}`}>
       <Icon size={15} />
     </button>
   );
@@ -35,7 +35,7 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
         <table className="w-full min-w-[1040px] text-[13px]">
           <thead>
             <tr className="border-b hairline text-left text-[11px] uppercase tracking-wider muted">
-              {COLS.map((c, i) => <th key={i} className="px-4 py-3 font-semibold">{c}</th>)}
+              {COLS.map((c, i) => <th key={i} className={`px-4 py-3 font-semibold${i === COLS.length - 1 ? " sticky-actions" : ""}`}>{c}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -68,11 +68,11 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
                     <div className="flex justify-end gap-0.5 opacity-70 group-hover:opacity-100">
                       {canStart && <Act icon={Play} title={d.status === "paused" ? "Devam ettir" : "Başlat"} onClick={() => onAction("start", d)} />}
                       {(running || d.status === "queued") && <Act icon={Pause} title="Duraklat" onClick={() => onAction("pause", d)} />}
-                      {(running || d.status === "paused" || d.status === "queued") && <Act icon={Square} title="İptal et" onClick={() => onAction("cancel", d)} />}
-                      <Act icon={RotateCcw} title="Yeniden başlat (baştan)" onClick={() => onAction("restart", d)} />
+                      {(running || d.status === "paused" || d.status === "queued") && <Act extra icon={Square} title="İptal et" onClick={() => onAction("cancel", d)} />}
+                      <Act extra icon={RotateCcw} title="Yeniden başlat (baştan)" onClick={() => onAction("restart", d)} />
                       {d.status === "completed" && <Act icon={FolderOpen} title="Klasörde göster" onClick={() => onAction("reveal", d)} />}
-                      <Act icon={Link2} title="URL kopyala" onClick={() => onAction("copy", d)} />
-                      <Act icon={Info} title="Özellikler" onClick={() => onAction("details", d)} />
+                      <Act extra icon={Link2} title="URL kopyala" onClick={() => onAction("copy", d)} />
+                      <Act extra icon={Info} title="Özellikler" onClick={() => onAction("details", d)} />
                       <Act icon={Trash2} title="Sil" danger onClick={() => onAction("delete", d)} />
                     </div>
                   </td>

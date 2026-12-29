@@ -78,7 +78,7 @@ export function onAfterDone(cb: (action: AfterDone) => void): () => void {
   return () => { p.then((un) => un()); };
 }
 
-export interface ExternalAdd { token: string; url: string; fileName: string | null; referrer: string | null; source: string; mediaKind: string | null; startPaused: boolean; fileSize?: number | null; mime?: string | null; }
+export interface ExternalAdd { token: string; url: string; fileName: string | null; referrer: string | null; source: string; mediaKind: string | null; startPaused: boolean; fileSize?: number | null; mime?: string | null; qualities?: { id: string; label: string; size: number | null; ext?: string | null }[] | null; }
 export function onExternalAdd(cb: (e: ExternalAdd) => void): () => void {
   if (!inTauri) return () => {};
   const p = listen<ExternalAdd>("external-add", (ev) => cb(ev.payload));

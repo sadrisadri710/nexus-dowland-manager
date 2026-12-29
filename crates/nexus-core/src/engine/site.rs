@@ -194,6 +194,20 @@ fn stem_for(title: &str) -> String {
 }
 
 /// yt-dlp biçim seçimi argümanları.
+/// Seçilen kalitenin tahmini toplam boyutu (görüntü + ses); bilinmiyorsa `None`.
+pub fn estimated_size(info: &SiteInfo, quality: &str) -> Option<u64> {
+    let q = &info.qualities;
+    let pick = match quality {
+        "best" => q.iter().find(|x| x.height.is_some()).or_else(|| q.first()),
+        "audio" => q.iter().find(|x| x.id == "audio"),
+        h => {
+            let max: u32 = h.parse().ok()?;
+            q.iter().find(|x| x.id == h).or_else(|| q.iter().find(|x| x.height.is_some_and(|v| v <= max)))
+        }
+    };
+    pick.and_then(|x| x.size).filter(|v| *v > 0)
+}
+
 pub fn format_args(quality: &str) -> Vec<String> {
     let v = |s: &str| s.to_string();
     match quality {
@@ -579,6 +593,16 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let _ = tokio::fs::remove_file(&marker).await;
+    // Toplam boyut baştan bilinsin: ilk biçim (görüntü) bitince %100 görünüp ses inerken takılmasın.
+    if d.total_size.is_none() {
+        if let Some(j) = fresh_info_json(&work) {
+            let est = tokio::fs::read_to_string(&j).await.ok().and_then(|t| parse_info(&t, &d.url).ok()).and_then(|i| estimated_size(&i, &quality));
+            if let Some(t) = est {
+                d.total_size = Some(t);
+                ctx.db.set_total_size(&id, t)?;
+            }
+        }
+    }
     // Pencerede alınan bilgi tazeyse sayfa yeniden çözümlenmez: indirme hemen başlar.
     let mut res = match fresh_info_json(&work) {
         Some(j) => {
@@ -657,8 +681,10 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
                         let got: u64 = per_format.values().map(|v| v.0).sum();
                         let tot: u64 = per_format.values().map(|v| v.1).sum();
                         seg.downloaded.store(got, Ordering::Release);
+                        // İlk biçim bitince ikincisi (ses) henüz görünmez: tahmini toplamdan küçük gösterme.
                         let known = d.total_size.unwrap_or(0);
-                        ctx.progress.total.store(tot.max(known).max(got), Ordering::Release);
+                        let shown = if per_format.len() < 2 { tot.max(known) } else { tot }.max(got);
+                        ctx.progress.total.store(shown, Ordering::Release);
                     }
                     Line::File(p) => out_file = Some(p),
                     Line::Other => {}
@@ -672,6 +698,12 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), err_task).await;
         let got = seg.downloaded.load(Ordering::Acquire);
         ctx.db.set_progress(&id, got)?;
+        // Duraklatınca boyut "Bilinmiyor"a dönmesin.
+        let tot = ctx.progress.total.load(Ordering::Acquire);
+        if tot > 0 && d.total_size != Some(tot) {
+            d.total_size = Some(tot);
+            ctx.db.set_total_size(&id, tot)?;
+        }
         let reason = if ctx.reason.load(Ordering::Acquire) == StopReason::Cancel as u8 { StopReason::Cancel } else { StopReason::Pause };
         if reason == StopReason::Cancel {
             let _ = tokio::fs::remove_dir_all(work).await;
@@ -766,6 +798,21 @@ fn largest_file(dir: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn estimated_size_counts_video_and_audio() {
+        use super::{SiteInfo, SiteQuality};
+        let q = |id: &str, h: Option<u32>, size: Option<u64>| SiteQuality { id: id.into(), label: id.into(), height: h, size, ext: "mp4".into() };
+        let info = SiteInfo {
+            title: "t".into(), site: "s".into(), page_url: "u".into(), duration: None, thumbnail: None, uploader: None, file_stem: "t".into(),
+            qualities: vec![q("1080", Some(1080), Some(900)), q("720", Some(720), Some(500)), q("audio", None, Some(100))],
+        };
+        assert_eq!(super::estimated_size(&info, "1080"), Some(900));
+        assert_eq!(super::estimated_size(&info, "900"), Some(500));
+        assert_eq!(super::estimated_size(&info, "best"), Some(900));
+        assert_eq!(super::estimated_size(&info, "audio"), Some(100));
+        assert_eq!(super::estimated_size(&info, "360"), None);
+    }
+
     #[test]
     fn proxy_password_never_on_command_line() {
         let t = super::super::tools::Resolved { ytdlp: "yt-dlp".into(), ffmpeg_dir: None, js: None };

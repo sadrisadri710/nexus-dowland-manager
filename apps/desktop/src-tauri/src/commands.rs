@@ -397,7 +397,7 @@ pub fn pending_external(state: State<AppState>) -> Vec<crate::bridge::ExternalAd
     state.pending.lock().unwrap().iter().map(|(token, r)| crate::bridge::ExternalAdd {
         token: token.clone(), url: r.url.clone(), file_name: r.file_name.clone(), referrer: r.referrer.clone(),
         source: r.source.clone(), media_kind: r.media_kind.clone(), start_paused: r.start_paused,
-        file_size: None, mime: None,
+        file_size: None, mime: None, qualities: None,
     }).collect()
 }
 

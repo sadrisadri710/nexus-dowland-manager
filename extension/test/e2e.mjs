@@ -140,6 +140,11 @@ try {
   await sleep(800);
   const direct = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.type === "add" && m.mediaKind === "site:720");
   check("Seçilen kalite doğrudan indirildi", qr?.ok === true && direct?.interactive === false, JSON.stringify(direct ?? qr));
+  // "Diğer seçenekler": oynatıcıdan bilinen kaliteler pencereye taşınır (pencere beklemeden dolu açılır).
+  await popup.evaluate((u) => chrome.runtime.sendMessage({ type: "download-page", url: u, title: "Deneme", qualities: [{ id: "720", label: "720p (HD)", size: 1000, ext: "mp4" }] }), yt);
+  await sleep(800);
+  const withQ = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).reverse().find((m) => m.type === "add" && m.mediaKind === "site");
+  check("Bilinen kaliteler pencereye taşındı", withQ?.interactive === true && withQ?.qualities?.[0]?.id === "720", JSON.stringify(withQ));
   await page.bringToFront();
   await page.evaluate(() => document.getElementById("nexus-dm-root") && null);
   await page.screenshot({ path: path.join(work, "page.png") });

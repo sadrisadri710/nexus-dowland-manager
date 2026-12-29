@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getDeleteChoice, setDeleteChoice, type DeleteChoice } from "../lib/deleteChoice";
 import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { AppInfo, Settings, SiteRule, ToolStatus, UpdateInfo } from "../lib/types";
@@ -28,6 +29,7 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
   const [toolMsg, setToolMsg] = useState<string | null>(null);
   const loadTools = () => api.toolStatus().then(setTools).catch((e) => setError(e.message));
   useEffect(() => { if (tab === "video") loadTools(); }, [tab]);
+  const [delChoice, setDelChoice] = useState<DeleteChoice>(getDeleteChoice());
   useEffect(() => {
     if (!toolBusy) return;
     const t = setInterval(loadTools, 1000);
@@ -95,6 +97,13 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
             <Field label="Dil">
               <select className="field" value={s.general.language} onChange={(e) => set("general", { language: e.target.value })}>
                 <option value="tr">Türkçe</option><option value="en">English</option>
+              </select>
+            </Field>
+            <Field label="İndirmeyi silerken">
+              <select className="field" value={delChoice} onChange={(e) => { const v = e.target.value as DeleteChoice; setDeleteChoice(v); setDelChoice(v); }}>
+                <option value="ask">Her seferinde sor</option>
+                <option value="list">Sormadan yalnızca listeden sil</option>
+                <option value="file">Sormadan dosyayla birlikte sil (Geri Dönüşüm Kutusu'na)</option>
               </select>
             </Field>
             <Toggle checked={s.general.launchOnStartup} onChange={(v) => set("general", { launchOnStartup: v })} label="Windows açılışında başlat" hint="Tepside küçültülmüş olarak başlar" />

@@ -338,6 +338,15 @@ impl Database {
         Ok(())
     }
 
+    /// Tahmini/öğrenilen toplam boyut (video siteleri: duraklatınca "Bilinmiyor" görünmesin).
+    pub fn set_total_size(&self, id: &str, total: u64) -> Result<()> {
+        self.lock().execute(
+            "UPDATE downloads SET total_size=?2, updated_at=?3 WHERE id=?1",
+            params![id, total as i64, now()],
+        )?;
+        Ok(())
+    }
+
     pub fn set_progress(&self, id: &str, downloaded: u64) -> Result<()> {
         self.lock().execute(
             "UPDATE downloads SET downloaded=?2, updated_at=?3 WHERE id=?1",

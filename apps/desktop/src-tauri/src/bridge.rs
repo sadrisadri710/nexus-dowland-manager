@@ -24,6 +24,20 @@ pub struct ExternalAdd {
     pub file_size: Option<u64>,
     #[serde(default)]
     pub mime: Option<String>,
+    /// Sayfadaki oynatıcıdan bilinen kaliteler (video siteleri): pencere beklemeden gösterir.
+    #[serde(default)]
+    pub qualities: Option<Vec<InstantQuality>>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstantQuality {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub ext: Option<String>,
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -81,6 +95,10 @@ async fn handle(app: AppHandle, msg: Value) -> Value {
                     source: req.source.clone(), media_kind: req.media_kind.clone(), start_paused: req.start_paused,
                     file_size: msg.get("fileSize").and_then(|v| v.as_u64()).filter(|v| *v > 0),
                     mime: s(&msg, "mime"),
+                    qualities: msg.get("qualities").cloned()
+                        .and_then(|v| serde_json::from_value::<Vec<InstantQuality>>(v).ok())
+                        .map(|mut v| { v.truncate(20); v.retain(|q| q.id.len() <= 16 && q.label.len() <= 64); v })
+                        .filter(|v| !v.is_empty()),
                 };
                 st.pending.lock().unwrap().insert(token, req);
                 crate::show_main(&app);

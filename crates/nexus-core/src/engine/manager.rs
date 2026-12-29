@@ -635,7 +635,13 @@ impl Engine {
         let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
         let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.site"))).await;
         if delete_file && d.status == DownloadStatus::Completed {
-            let _ = tokio::fs::remove_file(PathBuf::from(&d.save_dir).join(&d.file_name)).await;
+            // Geri Dönüşüm Kutusu'na gönderilir (yanlışlıkla silme geri alınabilsin); olmazsa kalıcı silinir.
+            let path = PathBuf::from(&d.save_dir).join(&d.file_name);
+            let p2 = path.clone();
+            let trashed = tokio::task::spawn_blocking(move || trash::delete(&p2).is_ok()).await.unwrap_or(false);
+            if !trashed {
+                let _ = tokio::fs::remove_file(&path).await;
+            }
         }
         self.db.delete_download(id)?;
         self.extra_headers.lock().unwrap().remove(id);
