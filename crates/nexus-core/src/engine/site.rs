@@ -381,7 +381,7 @@ pub fn explain_error(stderr: &str) -> String {
     } else if low.contains("http error 429") {
         "Site çok fazla istek aldığını bildirdi (429). Biraz sonra tekrar deneyin."
     } else {
-        "Video alınamadı. Site değişmiş olabilir; Ayarlar > Video siteleri'nden yt-dlp'yi güncellemeyi deneyin."
+        "Video alınamadı. Site değişmiş olabilir; Ayarlar > Video siteleri'nden video aracını güncellemeyi deneyin."
     };
     format!("{hint} (Ayrıntı: {})", line.chars().take(300).collect::<String>())
 }

@@ -55,7 +55,7 @@ export function History({ showErrors, onShowErrors }: { showErrors: boolean; onS
               {errors.map((e) => (
                 <li key={e.id} className="py-2">
                   <div className="flex justify-between"><span className="font-mono text-[11px] text-bad">{e.code}</span><span className="text-[11px] muted">{dateTime(e.createdAt)}</span></div>
-                  <div>{e.message}</div>
+                  <div>{plain(e.message)}</div>
                 </li>
               ))}
             </ul>
@@ -91,4 +91,10 @@ export function History({ showErrors, onShowErrors }: { showErrors: boolean; onS
       )}
     </div>
   );
+}
+
+/** Eski kayıtlarda geçen araç adlarını sade adlarla gösterir. */
+function plain(m: string) {
+  return m.replace(/yt-dlp'(?:yi|nin|ye)/gi, (x) => ({ "'yi": "video aracını", "'nin": "video aracının", "'ye": "video aracına" } as Record<string, string>)[x.slice(6).toLowerCase()] ?? "video aracı")
+    .replace(/yt-dlp(\.exe)?/gi, "video aracı").replace(/ffmpeg/gi, "birleştirme aracı").replace(/\bdeno\b/gi, "yardımcı çalıştırıcı");
 }

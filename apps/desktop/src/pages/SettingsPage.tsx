@@ -67,6 +67,13 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
     }, 600);
     return () => clearTimeout(t);
   }, [s]);
+  // Sayfadan çıkılırken bekleyen değişiklik hemen kaydedilir (600 ms beklemesi yüzünden kaybolmasın).
+  const latest = useRef(s);
+  latest.current = s;
+  useEffect(() => () => {
+    const j = JSON.stringify(latest.current);
+    if (j !== sentRef.current) { sentRef.current = j; api.saveSettings(latest.current).then((saved) => onSaved(saved)).catch(() => {}); }
+  }, []);
   const undoCount = useUndoCount();
   const [confirmPatch, setConfirmPatch] = useState<{ text: string; apply: () => void } | null>(null);
   const applySet = <K extends keyof Settings>(k: K, patch: Partial<Settings[K]>) => setS((p) => {
@@ -255,9 +262,9 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
               </div>
             </Field>
             <div className="mt-3 rounded-xl surface-2 p-3 text-[12px] space-y-1">
-              <div><span className="muted">Video aracı:</span> {tools?.ytdlp ? <>hazır, sürüm {tools.ytdlpVersion ?? "?"}</> : <span className="text-wait">kurulu değil</span>}</div>
-              <div><span className="muted">Birleştirme aracı:</span> {tools?.ffmpeg ? <span>hazır</span> : <span className="text-wait">bulunamadı (görüntü+ses birleştirme için gerekli)</span>}</div>
-              <div><span className="muted">Yardımcı çalıştırıcı:</span> {tools?.jsRuntime ? <span>hazır</span> : <span className="text-wait">bulunamadı (YouTube için gerekli)</span>}</div>
+              <div><span className="muted">Video aracı:</span> {tools?.ytdlp ? <>hazır, sürüm {tools.ytdlpVersion ?? "?"}</> : <span className="text-wait">{tools ? "kurulu değil" : "Denetleniyor…"}</span>}</div>
+              <div><span className="muted">Birleştirme aracı:</span> {tools?.ffmpeg ? <span>hazır</span> : <span className="text-wait">{tools ? "bulunamadı (görüntü+ses birleştirme için gerekli)" : "Denetleniyor…"}</span>}</div>
+              <div><span className="muted">Yardımcı çalıştırıcı:</span> {tools?.jsRuntime ? <span>hazır</span> : <span className="text-wait">{tools ? "bulunamadı (YouTube için gerekli)" : "Denetleniyor…"}</span>}</div>
               
               {tools?.busy && <div className="text-wait">{tools.busy}</div>}
             </div>
