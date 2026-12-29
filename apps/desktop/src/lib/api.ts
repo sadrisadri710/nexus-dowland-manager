@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, PlaylistInfo, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo } from "./types";
+import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, PlaylistInfo, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo, FinishedEntry } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -64,11 +64,21 @@ export const api = {
   setProxyPassword: (password: string) => call<void>("set_proxy_password", { password }),
   testProxy: (settings: Settings) => call<number>("test_proxy", { settings }),
   recentErrors: (downloadId?: string) => call<ErrorLog[]>("recent_errors", { downloadId: downloadId ?? null }),
+  finishedLog: () => call<FinishedEntry[]>("finished_log"),
+  clearFinishedLog: () => call<number>("clear_finished_log"),
+  clearErrors: () => call<number>("clear_errors"),
+  removeMany: (ids: string[], deleteFile: boolean) => call<{ removed: number; failed: string[] }>("remove_many", { ids, deleteFile }),
 };
 
 export function onEngine(cb: (e: EngineEvent) => void): () => void {
   if (!inTauri) return () => {};
   const p = listen<EngineEvent>("engine", (ev) => cb(ev.payload));
+  return () => { p.then((un) => un()); };
+}
+
+export function onDownloadAlert(cb: (name: string) => void): () => void {
+  if (!inTauri) return () => {};
+  const p = listen<string>("download-alert", (ev) => cb(ev.payload));
   return () => { p.then((un) => un()); };
 }
 

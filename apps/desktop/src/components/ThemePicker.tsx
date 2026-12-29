@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Check, ImagePlus, Trash2 } from "lucide-react";
+import { Modal } from "./Modal";
 import { CUSTOM_ID, WALL_THEMES, alphaOf, customImageUrl, removeCustomImage, setCustomImage, setWallPrefs, useWallPrefs } from "../lib/wallpaper";
 
 /** Görsel tema seçimi: tema küçük resimleri, panel saydamlığı, bulanıklık, karartma ve kendi görselin. */
@@ -8,6 +9,7 @@ export function ThemePicker() {
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [askRemove, setAskRemove] = useState(false);
   const custom = customImageUrl();
 
   const pick = async (f: File | undefined) => {
@@ -45,7 +47,7 @@ export function ThemePicker() {
       <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => file.current?.click()}><ImagePlus size={14} /> {custom ? "Başka görsel seç…" : "Görsel seç…"}</button>
-        {custom && <button type="button" className="btn btn-danger" onClick={() => removeCustomImage()}><Trash2 size={14} /> Görseli kaldır</button>}
+        {custom && <button type="button" className="btn btn-danger" onClick={() => setAskRemove(true)}><Trash2 size={14} /> Görseli kaldır</button>}
         {busy && <span className="text-[12px] muted">Görsel hazırlanıyor…</span>}
         {p.custom && active === CUSTOM_ID && (
           <span className="flex items-center gap-1.5 text-[12px] muted">Görselden alınan renkler:
@@ -54,6 +56,14 @@ export function ThemePicker() {
         )}
       </div>
       {error && <div className="text-[12px] text-bad">{error}</div>}
+      {askRemove && (
+        <Modal title="Görseli kaldır" onClose={() => setAskRemove(false)} width={420} footer={<>
+          <button className="btn btn-ghost" autoFocus onClick={() => setAskRemove(false)}>Vazgeç</button>
+          <button className="btn btn-danger" onClick={() => { setAskRemove(false); void removeCustomImage(); }}>Kaldır</button>
+        </>}>
+          <p className="text-[13px]">Yüklediğiniz arka plan görseli Nexus'tan silinecek (bilgisayarınızdaki asıl dosya yerinde kalır). Geri almak için görseli yeniden seçmeniz gerekir.</p>
+        </Modal>
+      )}
 
       {active && <>
         <label className="flex flex-col gap-1 text-[13px]">

@@ -72,10 +72,34 @@ async fn pump_events(handle: AppHandle) {
                     let _ = tray.set_tooltip(Some(format!("Nexus — {} indirme, {:.1} MB/sn", items.len(), *total_speed as f64 / 1_048_576.0)));
                 }
             }
+            EngineEvent::Changed { id, status, .. } if *status == DownloadStatus::Completed => {
+                let d = engine.db().get_download(id).ok();
+                let name = d.as_ref().map(|d| d.file_name.clone()).unwrap_or_default();
+                // "Bitince beni uyar": genel bildirimler kapalı olsa da uyarır; ses arayüzde çalınır
+                let notify = settings.download.alert_on_complete || (settings.general.notifications && settings.general.notify_on_complete);
+                if notify {
+                    let mut b = handle.notification().builder().title("İndirme tamamlandı").body(name.clone());
+                    // Kendi kısa sesimiz çalacak: Windows'un bildirim sesi üst üste binmesin
+                    // (tanınmayan ses adı = sessiz bildirim).
+                    if settings.download.alert_on_complete { b = b.sound("Sessiz"); }
+                    let _ = b.show();
+                }
+                if settings.download.alert_on_complete {
+                    let _ = handle.emit("download-alert", name.clone());
+                }
+                if let Some(d) = d {
+                    let full = std::path::Path::new(&d.save_dir).join(&d.file_name);
+                    use tauri_plugin_opener::OpenerExt;
+                    match settings.download.on_complete.as_str() {
+                        "open_folder" => { let _ = handle.opener().reveal_item_in_dir(&full); }
+                        "open_file" => { let _ = handle.opener().open_path(full.to_string_lossy(), None::<&str>); }
+                        _ => {}
+                    }
+                }
+            }
             EngineEvent::Changed { id, status, error } if settings.general.notifications => {
                 let name = engine.db().get_download(id).map(|d| d.file_name).unwrap_or_default();
                 let (show, title, body) = match status {
-                    DownloadStatus::Completed => (settings.general.notify_on_complete, "İndirme tamamlandı", name),
                     DownloadStatus::Failed => (settings.general.notify_on_error, "İndirme başarısız", format!("{name}\n{}", error.clone().unwrap_or_default())),
                     _ => (false, "", String::new()),
                 };
@@ -181,6 +205,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::finished_log,
+            commands::clear_finished_log,
+            commands::clear_errors,
+            commands::remove_many,
             commands::check_update,
             commands::site_info,
             commands::extension_setup,

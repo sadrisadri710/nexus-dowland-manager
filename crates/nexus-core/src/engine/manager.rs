@@ -602,6 +602,7 @@ impl Engine {
         d.status = DownloadStatus::Cancelled;
         self.db.update_download(&d)?;
         self.db.add_history(id, "cancelled", None, 0)?;
+        let _ = self.db.log_finished(id);
         self.emit(EngineEvent::Changed { id: id.into(), status: DownloadStatus::Cancelled, error: None });
         Ok(())
     }
@@ -916,6 +917,7 @@ impl Engine {
         match res {
             Ok(Outcome::Completed(_)) => {
                 self.extra_headers.lock().unwrap().remove(id);
+                let _ = self.db.log_finished(id);
                 self.emit(EngineEvent::Changed { id: id.into(), status: DownloadStatus::Completed, error: None });
             }
             Ok(Outcome::Stopped(StopReason::Cancel)) => {
@@ -945,6 +947,7 @@ impl Engine {
                 let _ = self.db.log_error(Some(id), &e.code(), &msg);
                 let _ = self.db.set_status(id, DownloadStatus::Failed, Some(&msg));
                 let _ = self.db.add_history(id, "failed", Some(&msg), 0);
+                let _ = self.db.log_finished(id);
                 self.emit(EngineEvent::Changed { id: id.into(), status: DownloadStatus::Failed, error: Some(msg) });
             }
         }

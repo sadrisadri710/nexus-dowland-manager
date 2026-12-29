@@ -114,3 +114,20 @@ html[data-wall] select.field option { background: var(--surface-solid); }
   .dl-table th, .dl-table td { padding-left: .6rem; padding-right: .6rem; }
   .dl-table td.w-40 { width: 8rem; }
 }
+
+/* ---------- pencere başlığı (küçült / ekranı kapla / kapat) ---------- */
+.titlebar { background: transparent; }
+.tb-btn {
+  width: 46px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--muted); background: transparent; border-radius: 10px; margin: 3px 2px;
+  transition: background .15s, color .15s, backdrop-filter .15s;
+}
+.tb-btn:last-child { margin-right: 8px; }
+.tb-btn:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-solid, var(--surface)) 85%, transparent);
+  box-shadow: 0 0 0 1px var(--border);
+  backdrop-filter: blur(28px) saturate(1.4);
+}
+.tb-close:hover { color: #fff; background: color-mix(in srgb, #e5484d 88%, transparent); box-shadow: none; }
+.app-shell.with-titlebar { padding-top: 0; }

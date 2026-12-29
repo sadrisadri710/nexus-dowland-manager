@@ -44,7 +44,7 @@ export interface Settings {
   };
   download: {
     defaultDir: string; tempDir: string; segmented: boolean; autoRetry: boolean; useCategoryFolders: boolean;
-    overwritePolicy: "rename" | "overwrite" | "ask" | "skip"; verifySha256: boolean; onComplete: string;
+    overwritePolicy: "rename" | "overwrite" | "ask" | "skip"; verifySha256: boolean; onComplete: string; alertOnComplete: boolean;
   };
   speed: { globalLimit: number; altLimit: number; altEnabled: boolean; altStart: string; altEnd: string; };
   proxy: { mode: string; host: string; port: number; username: string; hasPassword: boolean; };
@@ -60,6 +60,7 @@ export interface AppInfo {
 }
 
 export interface Segment { downloadId: string; idx: number; start: number; end: number | null; downloaded: number; status: string; }
+export interface FinishedEntry { id: number; downloadId: string; fileName: string; status: string; bytes: number; finishedAt: string; }
 export interface HistoryEvent { id: number; downloadId: string; event: string; detail: string | null; createdAt: string; }
 export interface LiveProgress { id: string; downloaded: number; total: number | null; speed: number; activeConnections: number; phase: "downloading" | "verifying" | "moving"; segments: Segment[]; }
 export interface ProbeResult {

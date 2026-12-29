@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getDeleteChoice, setDeleteChoice, type DeleteChoice } from "../lib/deleteChoice";
 import { ThemePicker } from "../components/ThemePicker";
-import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { playChime } from "../lib/chime";
+import { pushUndo, undoLast, useUndoCount } from "../lib/undo";
+import { Check, FolderOpen, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Modal } from "../components/Modal";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { AppInfo, Settings, SiteRule, ToolStatus, UpdateInfo } from "../lib/types";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -44,16 +47,36 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
     const dir = await open({ directory: true, multiple: false });
     if (typeof dir === "string") set("videoSites", { ffmpegDir: dir });
   };
-  useEffect(() => setS(settings), [settings]);
+  // Dışarıdan gelen ayar değişikliği (ör. içe aktarma) formu günceller; kendi kaydımızın yanıtı yazılan alanı ezmez.
+  const sentRef = useRef<string>(JSON.stringify(settings));
+  useEffect(() => { const j = JSON.stringify(settings); if (j !== sentRef.current) { sentRef.current = j; setS(settings); } }, [settings]);
   const loadRules = () => api.listSiteRules().then(setRules).catch((e) => setError(e.message));
   useEffect(() => { loadRules(); }, []);
 
-  const dirty = JSON.stringify(s) !== JSON.stringify(settings);
-  const set = <K extends keyof Settings>(k: K, patch: Partial<Settings[K]>) => setS((p) => ({ ...p, [k]: { ...p[k], ...patch } }));
-  const save = async () => {
-    setError(null);
-    try { const saved = await api.saveSettings(s); onSaved(saved); setOk(true); setTimeout(() => setOk(false), 1800); }
-    catch (e) { setError((e as Error).message); }
+  // Değişiklikler anında (yazı alanlarında 600 ms sonra) kaydedilir; Kaydet düğmesi yok.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    const j = JSON.stringify(s);
+    if (j === sentRef.current) return;
+    const t = setTimeout(() => {
+      const prev = sentRef.current;
+      sentRef.current = j;
+      saving.current = saving.current.then(() => api.saveSettings(s)).then((saved) => {
+        setError(null); onSaved(saved as Settings); setOk(true); setTimeout(() => setOk(false), 1500);
+      }).catch((e) => { sentRef.current = prev; setS(JSON.parse(prev)); setError(`Kaydedilemedi: ${(e as Error).message}`); });
+    }, 600);
+    return () => clearTimeout(t);
+  }, [s]);
+  const undoCount = useUndoCount();
+  const [confirmPatch, setConfirmPatch] = useState<{ text: string; apply: () => void } | null>(null);
+  const applySet = <K extends keyof Settings>(k: K, patch: Partial<Settings[K]>) => setS((p) => {
+    pushUndo(`${String(k)}:${Object.keys(patch).sort().join(",")}`, () => setS((cur) => ({ ...cur, [k]: { ...cur[k], ...Object.fromEntries(Object.keys(patch).map((f) => [f, (p[k] as Record<string, unknown>)[f]])) } })));
+    return { ...p, [k]: { ...p[k], ...patch } };
+  });
+  const set = <K extends keyof Settings>(k: K, patch: Partial<Settings[K]>) => {
+    const why = importantChange(s, k, patch as Record<string, unknown>);
+    if (why) setConfirmPatch({ text: why, apply: () => applySet(k, patch) });
+    else applySet(k, patch);
   };
   const pickDir = async (key: "defaultDir" | "tempDir") => {
     const dir = await open({ directory: true, multiple: false });
@@ -73,8 +96,8 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
         subtitle="Tüm ayarlar yerel veritabanında kalıcı olarak saklanır."
         actions={
           <div className="flex gap-2">
-            <button className="btn btn-ghost" disabled={!dirty} onClick={() => setS(settings)}><RotateCcw size={15} /> Geri al</button>
-            <button className="btn btn-primary" disabled={!dirty} onClick={save}><Save size={15} /> {ok ? "Kaydedildi" : "Kaydet"}</button>
+            <span className={`self-center text-[12px] muted transition-opacity ${ok ? "opacity-100" : "opacity-0"}`}><Check size={13} className="mr-1 inline" />Kaydedildi</span>
+            <button className="btn btn-ghost" disabled={undoCount === 0} onClick={undoLast} title="Son değişikliği geri al"><RotateCcw size={15} /> Geri al</button>
           </div>
         }
       />
@@ -153,6 +176,10 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
                 <option value="none">Hiçbir şey yapma</option><option value="open_folder">Klasörü aç</option><option value="open_file">Dosyayı aç</option>
               </select>
             </Field>
+            <div className="flex items-start gap-3">
+              <div className="flex-1"><Toggle checked={s.download.alertOnComplete} onChange={(v) => set("download", { alertOnComplete: v })} label="Bitince beni uyar" hint="İndirme bitince bir bildirim gösterilir ve kısa, yumuşak bir ses çalınır." /></div>
+              <button type="button" className="btn btn-ghost mt-1" onClick={() => playChime()}>Sesi dene</button>
+            </div>
           </>}
           {tab === "speed" && <>
             <Field label="Genel hız limiti (KB/sn, 0 = sınırsız)"><input type="number" min={0} className="field" value={Math.round(s.speed.globalLimit / 1024)} onChange={(e) => set("speed", { globalLimit: +e.target.value * 1024 })} /></Field>
@@ -298,6 +325,24 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
           )}
         </div>
       </div>
+      {confirmPatch && (
+        <Modal title="Bu değişikliği onaylıyor musunuz?" onClose={() => setConfirmPatch(null)} width={460} footer={<>
+          <button className="btn btn-ghost" autoFocus onClick={() => setConfirmPatch(null)}>Vazgeç</button>
+          <button className="btn btn-primary" onClick={() => { confirmPatch.apply(); setConfirmPatch(null); }}>Onayla</button>
+        </>}>
+          <p className="text-[13px]">{confirmPatch.text}</p>
+        </Modal>
+      )}
     </div>
   );
+}
+
+/** Önemli (geri dönüşü zahmetli ya da güvenliği etkileyen) değişiklikler onay ister. */
+function importantChange(s: Settings, k: keyof Settings, p: Record<string, unknown>): string | null {
+  if (k === "videoSites" && p.enabled === false && s.videoSites.enabled) return "Video siteleri (YouTube vb.) desteği kapatılacak. Tarayıcıdaki video düğmesi çalışmaz.";
+  if (k === "videoSites" && p.useBrowserCookies === true && !s.videoSites.useBrowserCookies) return "Video siteleri için tarayıcınızın çerezleri (oturumunuz) kullanılacak. Yalnız güvendiğiniz bilgisayarda açın.";
+  if (k === "browser" && p.captureEnabled === false && s.browser.captureEnabled) return "Tarayıcıdan indirme yakalama kapatılacak. İndirmeler tarayıcının kendisine kalır.";
+  if (k === "download" && typeof p.tempDir === "string" && p.tempDir !== s.download.tempDir) return "Geçici klasör değişecek. Süren ya da duraklatılmış indirmelerin yarım dosyaları eski klasörde kalır.";
+  if (k === "download" && typeof p.defaultDir === "string" && p.defaultDir !== s.download.defaultDir) return `Yeni indirmeler şu klasöre kaydedilecek: ${p.defaultDir || "sistem İndirilenler klasörü"}`;
+  return null;
 }

@@ -80,6 +80,8 @@ pub struct DownloadSettings {
     pub verify_sha256: bool,
     /// "none" | "open_folder" | "open_file"
     pub on_complete: String,
+    /// İndirme bitince bildirim + kısa, yumuşak bir ses
+    pub alert_on_complete: bool,
 }
 impl Default for DownloadSettings {
     fn default() -> Self {
@@ -92,6 +94,7 @@ impl Default for DownloadSettings {
             overwrite_policy: "rename".into(),
             verify_sha256: true,
             on_complete: "none".into(),
+            alert_on_complete: true,
         }
     }
 }

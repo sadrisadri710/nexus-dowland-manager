@@ -142,6 +142,21 @@ const MIGRATIONS: &[&str] = &[
     r#"ALTER TABLE downloads ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'file';"#,
     // v3: .bin genel bir ikili dosya uzantısı; "Oyunlar" yerine "Diğer"e düşsün (kullanıcı değiştirmediyse).
     r#"UPDATE categories SET extensions='["iso","cue","nsp","xci"]' WHERE id='game' AND extensions='["iso","bin","cue","nsp","xci"]';"#,
+    // v4: Geçmiş, indirme listesinden bağımsız (listeden silmek geçmişi, geçmişi temizlemek listeyi etkilemesin)
+    r#"
+    CREATE TABLE finished_log (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        download_id TEXT NOT NULL,
+        file_name   TEXT NOT NULL,
+        status      TEXT NOT NULL,
+        bytes       INTEGER NOT NULL DEFAULT 0,
+        finished_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_finished_at ON finished_log(finished_at);
+    INSERT INTO finished_log (download_id,file_name,status,bytes,finished_at)
+        SELECT id,file_name,status,downloaded,COALESCE(completed_at,updated_at) FROM downloads
+        WHERE status IN ('completed','failed','cancelled') ORDER BY COALESCE(completed_at,updated_at);
+    "#,
 ];
 
 #[derive(Clone)]
@@ -581,6 +596,35 @@ impl Database {
         Ok(())
     }
 
+    /// Biten (tamamlanan/başarısız/iptal) indirmeyi geçmişe yazar.
+    pub fn log_finished(&self, download_id: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO finished_log (download_id,file_name,status,bytes,finished_at)
+             SELECT id,file_name,status,downloaded,?2 FROM downloads WHERE id=?1",
+            params![download_id, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn finished_log(&self, limit: u32) -> Result<Vec<FinishedEntry>> {
+        let conn = self.lock();
+        let mut st = conn.prepare("SELECT id,download_id,file_name,status,bytes,finished_at FROM finished_log ORDER BY id DESC LIMIT ?1")?;
+        let rows = st.query_map(params![limit], |r| {
+            Ok(FinishedEntry { id: r.get(0)?, download_id: r.get(1)?, file_name: r.get(2)?, status: r.get(3)?, bytes: r.get::<_, i64>(4)? as u64, finished_at: parse_ts(r.get(5)?) })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Yalnız geçmiş listesini temizler; indirmeler ve Genel Bakış grafiği etkilenmez.
+    pub fn clear_finished_log(&self) -> Result<usize> {
+        Ok(self.lock().execute("DELETE FROM finished_log", [])?)
+    }
+
+    pub fn clear_errors(&self) -> Result<usize> {
+        Ok(self.lock().execute("DELETE FROM error_logs", [])?)
+    }
+
     pub fn errors_for(&self, download_id: Option<&str>, limit: u32) -> Result<Vec<ErrorLog>> {
         let conn = self.lock();
         let mut st = conn.prepare(
@@ -783,7 +827,7 @@ mod tests {
             let v = st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
             v
         };
-        for t in ["browser_integrations", "categories", "download_history", "download_segments", "downloads", "error_logs", "queue_items", "queues", "schedules", "settings", "site_rules"] {
+        for t in ["browser_integrations", "categories", "download_history", "download_segments", "downloads", "error_logs", "finished_log", "queue_items", "queues", "schedules", "settings", "site_rules"] {
             assert!(tables.contains(&t.to_string()), "tablo eksik: {t}");
         }
     }

@@ -149,6 +149,40 @@ pub fn recent_errors(state: State<AppState>, download_id: Option<String>) -> Cmd
     state.db().errors_for(download_id.as_deref(), 200).map_err(ui)
 }
 
+#[tauri::command]
+pub fn finished_log(state: State<AppState>) -> CmdResult<Vec<nexus_core::models::FinishedEntry>> {
+    state.db().finished_log(500).map_err(ui)
+}
+
+#[tauri::command]
+pub fn clear_finished_log(state: State<AppState>) -> CmdResult<usize> {
+    state.db().clear_finished_log().map_err(ui)
+}
+
+#[tauri::command]
+pub fn clear_errors(state: State<AppState>) -> CmdResult<usize> {
+    state.db().clear_errors().map_err(ui)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveManyResult { removed: usize, failed: Vec<String> }
+
+/// Birden çok indirmeyi kaldırır (ör. "Tamamlananları sil"). Kaldırılamayanlar (kilitli dosya) listede kalır.
+#[tauri::command]
+pub async fn remove_many(state: State<'_, AppState>, ids: Vec<String>, delete_file: bool) -> CmdResult<RemoveManyResult> {
+    let engine = state.engine.clone();
+    let mut removed = 0;
+    let mut failed = Vec::new();
+    for id in ids {
+        match engine.remove(&id, delete_file).await {
+            Ok(()) => removed += 1,
+            Err(e) => failed.push(e.user_message()),
+        }
+    }
+    Ok(RemoveManyResult { removed, failed })
+}
+
 // ---------------- indirme komutları ----------------
 
 #[tauri::command]

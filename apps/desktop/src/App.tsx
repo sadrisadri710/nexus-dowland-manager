@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MonitorX, Pause, Play } from "lucide-react";
+import { MonitorX, Pause, Play, Trash2 } from "lucide-react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DetailDialog } from "./components/DetailDialog";
 import { NewDownloadDialog } from "./components/NewDownloadDialog";
@@ -14,9 +14,11 @@ import { Overview } from "./pages/Overview";
 import { Categories } from "./pages/Categories";
 import { Queues } from "./pages/Queues";
 import { History } from "./pages/History";
+import { TitleBar } from "./components/TitleBar";
 import { Scheduler } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/SettingsPage";
-import { api, inTauri, onAfterDone, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
+import { api, inTauri, onAfterDone, onDownloadAlert, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
+import { playChime } from "./lib/chime";
 import { getDeleteChoice, setDeleteChoice } from "./lib/deleteChoice";
 import { apply as applyWallpaper, initWallpaper, setWallPrefs, useWallPrefs, wallMode } from "./lib/wallpaper";
 import { setLanguage, t } from "./lib/i18n";
@@ -54,6 +56,9 @@ export default function App() {
   const [newUrl, setNewUrl] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Download | null>(null);
+  const [clearDone, setClearDone] = useState<Download[] | null>(null);
+  const [historyErrors, setHistoryErrors] = useState(false);
+  useEffect(() => onDownloadAlert(() => playChime()), []);
   const [rememberDelete, setRememberDelete] = useState(false);
   /** Siler; "dosyayla birlikte" yalnızca tamamlanmışta dosyaya dokunur (dosya Geri Dönüşüm Kutusu'na gider). */
   const doDelete = (d: Download, withFile: boolean) => {
@@ -165,6 +170,15 @@ export default function App() {
     return () => window.removeEventListener("keydown", k);
   }, [pasteUrl, newUrl]);
 
+  const removeCompleted = async (withFiles: boolean) => {
+    const ids = (clearDone ?? []).map((d) => d.id);
+    setClearDone(null);
+    try {
+      const r = await api.removeMany(ids, withFiles);
+      flash(r.failed.length ? `${r.removed} indirme silindi, ${r.failed.length} tanesi silinemedi: ${r.failed[0]}` : `${r.removed} tamamlanan indirme silindi.`);
+    } catch (e) { flash((e as Error).message); }
+    reload();
+  };
   const onAction = async (a: RowAction, d: Download) => {
     try {
       switch (a) {
@@ -230,7 +244,7 @@ export default function App() {
   else if (view === "categories") content = <Categories categories={categories} reload={reload} />;
   else if (view === "queues") content = <Queues queues={queues} reload={reload} />;
   else if (view === "scheduled") content = <Scheduler key={afterRev} queues={queues} downloads={downloads} live={live} onAction={onAction} />;
-  else if (view === "history") content = <History downloads={downloads} />;
+  else if (view === "history") content = <History showErrors={historyErrors} onShowErrors={setHistoryErrors} />;
   else if (view === "settings") content = settings && <SettingsPage settings={settings} info={info} onSaved={setSettings} />;
   else content = (
     <div>
@@ -238,6 +252,7 @@ export default function App() {
         <div className="flex gap-2">
           <button className="btn btn-ghost" onClick={() => api.resumeAll().then(reload).catch((e) => flash(e.message))}><Play size={15} /> Tümünü sürdür</button>
           <button className="btn btn-ghost" onClick={() => api.pauseAll().then(reload).catch((e) => flash(e.message))}><Pause size={15} /> Tümünü duraklat</button>
+          <button className="btn btn-danger" disabled={!filtered.some((d) => d.status === "completed")} onClick={() => setClearDone(filtered.filter((d) => d.status === "completed"))}><Trash2 size={15} /> Tamamlananları sil</button>
         </div>
       } />
       <DownloadTable items={filtered} live={live} onAction={onAction} emptyText={query ? "Aramayla eşleşen indirme yok." : "Bu listede indirme yok."} />
@@ -245,13 +260,15 @@ export default function App() {
   );
 
   return (
-    <div className="app-shell flex h-full">
-      <Sidebar view={view} onChange={setView} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
+    <div className="flex h-full flex-col">
+      {inTauri && <TitleBar title={info?.productName ?? "Nexus Download Manager"} />}
+    <div className={`app-shell flex min-h-0 flex-1${inTauri ? " with-titlebar" : ""}`}>
+      <Sidebar view={view} onChange={(v) => { if (v === "history") setHistoryErrors(false); setView(v); }} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
       <div className="app-panel app-main flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && FILTERS[view] == null) setView("all"); }}
           totalSpeed={totalSpeed} theme={theme} wallOn={!!wall.id} onToggleTheme={toggleTheme}
           onNew={() => setNewUrl("")} onPaste={pasteUrl}
-          notice={unseenErrors} onBell={() => { setUnseenErrors(0); setView("history"); }} />
+          notice={unseenErrors} onBell={() => { setUnseenErrors(0); setHistoryErrors(true); setView("history"); }} />
         <main className="flex-1 overflow-y-auto px-6 py-6">
           {update && (
             <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-[13px]" style={{ borderColor: "var(--color-accent)" }}>
@@ -284,6 +301,16 @@ export default function App() {
           </label>
         </Modal>
       )}
+      {clearDone && (
+        <Modal title="Tamamlananları sil" onClose={() => setClearDone(null)} width={460} footer={<>
+          <button className="btn btn-ghost" onClick={() => setClearDone(null)}>Vazgeç</button>
+          <button className="btn btn-ghost" autoFocus onClick={() => removeCompleted(false)}>Yalnızca listeden sil</button>
+          <button className="btn btn-danger" onClick={() => removeCompleted(true)}>Dosyalarla birlikte sil</button>
+        </>}>
+          <p className="text-[13px]">{clearDone.length} tamamlanan indirme listeden kaldırılacak. Geçmiş etkilenmez.
+            “Dosyalarla birlikte sil” dosyaları Geri Dönüşüm Kutusu'na taşır.</p>
+        </Modal>
+      )}
       {afterDone && (
         <Modal title="İndirmeler tamamlandı" onClose={() => { setAfterDone(null); api.setAfterDone("none").then(() => setAfterRev((r) => r + 1)); }} width={440} footer={<>
           <button className="btn btn-ghost" onClick={() => { setAfterDone(null); api.setAfterDone("none").then(() => setAfterRev((r) => r + 1)); }}>İptal et</button>
@@ -297,6 +324,7 @@ export default function App() {
       )}
       {extSetup && <ExtensionSetupDialog onClose={() => setExtSetup(false)} />}
       {toast && <div className="card fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 text-[13px] fade-in">{toast}</div>}
+    </div>
     </div>
   );
 }

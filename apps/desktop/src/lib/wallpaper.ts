@@ -1,3 +1,4 @@
+import { pushUndo } from "./undo";
 // Görsel temalar: arka plan resmi + buzlu cam paneller. Yalnız bu bilgisayarda saklanır
 // (tercihler localStorage'da, kullanıcının kendi görseli IndexedDB'de).
 import { useSyncExternalStore } from "react";
@@ -63,6 +64,8 @@ const emit = () => { for (const l of listeners) l(); };
 
 export function getWallPrefs(): WallPrefs { return prefs; }
 export function setWallPrefs(patch: Partial<WallPrefs>) {
+  const before = prefs;
+  pushUndo(`tema:${Object.keys(patch).sort().join(",")}:${patch.alpha ? prefs.id : ""}`, () => setWallPrefs(before));
   prefs = { ...prefs, ...patch };
   localStorage.setItem(KEY, JSON.stringify(prefs));
   apply();

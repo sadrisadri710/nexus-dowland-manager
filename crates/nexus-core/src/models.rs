@@ -164,6 +164,17 @@ pub struct Queue {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FinishedEntry {
+    pub id: i64,
+    pub download_id: String,
+    pub file_name: String,
+    pub status: String,
+    pub bytes: u64,
+    pub finished_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ErrorLog {
     pub id: i64,
     pub download_id: Option<String>,
