@@ -616,13 +616,18 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
     args.extend(format_args(&quality));
     args.extend(
         [
-            "--newline", "--progress", "--progress-template", PROGRESS_TEMPLATE, "--print", FILE_PRINT, "--print", SIZE_PRINT, "--continue",
+            "--newline", "--progress", "--progress-template", PROGRESS_TEMPLATE, "--print", FILE_PRINT, "--continue",
             "--no-overwrites", "-o",
         ]
         .iter()
         .map(|s| s.to_string()),
     );
     args.push(work.join("v.%(ext)s").display().to_string());
+    // Altyazıda (yalnız altyazı iner) videonun boyutu bildirilmesin.
+    if subtitle_choice(&quality).is_none() {
+        args.push("--print".into());
+        args.push(SIZE_PRINT.into());
+    }
     // Parçalı (HLS/DASH) biçimlerde eşzamanlı parça sayısı.
     args.push("-N".into());
     args.push(d.connections.clamp(1, 16).to_string());
