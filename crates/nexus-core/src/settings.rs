@@ -93,7 +93,7 @@ impl Default for DownloadSettings {
             use_category_folders: true,
             overwrite_policy: "rename".into(),
             verify_sha256: true,
-            on_complete: "none".into(),
+            on_complete: "alert".into(),
             alert_on_complete: true,
         }
     }
@@ -191,6 +191,15 @@ pub const ALLOWED_CONNECTIONS: [u32; 6] = [1, 2, 4, 8, 16, 32];
 impl Settings {
     /// Geçersiz değerleri güvenli sınırlara çeker.
     pub fn sanitize(&mut self) {
+        // "Beni uyar" artık "İndirme tamamlanınca" seçeneklerinden biri; eski ayrı anahtar buna taşınır.
+        let d = &mut self.download;
+        if !matches!(d.on_complete.as_str(), "none" | "alert" | "open_folder" | "open_file") {
+            d.on_complete = "alert".into();
+        }
+        if d.alert_on_complete && d.on_complete == "none" {
+            d.on_complete = "alert".into();
+        }
+        d.alert_on_complete = d.on_complete == "alert";
         let c = &mut self.connection;
         if !ALLOWED_CONNECTIONS.contains(&c.default_connections) {
             c.default_connections = 8;
@@ -208,5 +217,29 @@ impl Settings {
         if self.proxy.mode.is_empty() {
             self.proxy.mode = "system".into();
         }
+    }
+}
+
+#[cfg(test)]
+mod on_complete_tests {
+    use super::*;
+    #[test]
+    fn alert_option_migration() {
+        let mut s = Settings::default();
+        assert_eq!(s.download.on_complete, "alert");
+        s.download.on_complete = "none".into();
+        s.download.alert_on_complete = true;
+        s.sanitize();
+        assert_eq!(s.download.on_complete, "alert", "eski ayrı anahtar listeye taşınır");
+        s.download.on_complete = "none".into();
+        s.download.alert_on_complete = false;
+        s.sanitize();
+        s.sanitize();
+        assert_eq!(s.download.on_complete, "none", "Hiçbir şey yapma kalıcı olmalı");
+        s.download.on_complete = "open_folder".into();
+        s.download.alert_on_complete = true;
+        s.sanitize();
+        assert_eq!(s.download.on_complete, "open_folder");
+        assert!(!s.download.alert_on_complete);
     }
 }

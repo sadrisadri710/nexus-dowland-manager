@@ -76,15 +76,15 @@ async fn pump_events(handle: AppHandle) {
                 let d = engine.db().get_download(id).ok();
                 let name = d.as_ref().map(|d| d.file_name.clone()).unwrap_or_default();
                 // "Bitince beni uyar": genel bildirimler kapalı olsa da uyarır; ses arayüzde çalınır
-                let notify = settings.download.alert_on_complete || (settings.general.notifications && settings.general.notify_on_complete);
+                let notify = (settings.download.on_complete == "alert") || (settings.general.notifications && settings.general.notify_on_complete);
                 if notify {
                     let mut b = handle.notification().builder().title("İndirme tamamlandı").body(name.clone());
                     // Kendi kısa sesimiz çalacak: Windows'un bildirim sesi üst üste binmesin
                     // (tanınmayan ses adı = sessiz bildirim).
-                    if settings.download.alert_on_complete { b = b.sound("Sessiz"); }
+                    if settings.download.on_complete == "alert" { b = b.sound("Sessiz"); }
                     let _ = b.show();
                 }
-                if settings.download.alert_on_complete {
+                if settings.download.on_complete == "alert" {
                     let _ = handle.emit("download-alert", name.clone());
                 }
                 if let Some(d) = d {

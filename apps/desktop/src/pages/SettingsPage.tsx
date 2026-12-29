@@ -175,15 +175,14 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
                 <option value="rename">Yeni ad ver (dosya (1).zip)</option><option value="overwrite">Üzerine yaz</option><option value="ask">Sor</option><option value="skip">Atla</option>
               </select>
             </Field>
-            <Field label="İndirme tamamlanınca">
-              <select className="field" value={s.download.onComplete} onChange={(e) => set("download", { onComplete: e.target.value })}>
-                <option value="none">Hiçbir şey yapma</option><option value="open_folder">Klasörü aç</option><option value="open_file">Dosyayı aç</option>
-              </select>
+            <Field label="İndirme tamamlanınca" hint={s.download.onComplete === "alert" ? "Kısa bir bildirim gösterilir ve iki notalık yumuşak bir ses çalar." : undefined}>
+              <div className="flex items-center gap-3">
+                <select className="field flex-1" value={s.download.onComplete} onChange={(e) => set("download", { onComplete: e.target.value, alertOnComplete: e.target.value === "alert" })}>
+                  <option value="alert">Beni uyar</option><option value="open_folder">Klasörü aç</option><option value="open_file">Dosyayı aç</option><option value="none">Hiçbir şey yapma</option>
+                </select>
+                {s.download.onComplete === "alert" && <button type="button" className="btn btn-ghost" onClick={() => playChime()}>Sesi dene</button>}
+              </div>
             </Field>
-            <div className="flex items-start gap-3">
-              <div className="flex-1"><Toggle checked={s.download.alertOnComplete} onChange={(v) => set("download", { alertOnComplete: v })} label="Bitince beni uyar" hint="İndirme bitince bir bildirim gösterilir ve kısa, yumuşak bir ses çalınır." /></div>
-              <button type="button" className="btn btn-ghost mt-1" onClick={() => playChime()}>Sesi dene</button>
-            </div>
           </>}
           {tab === "speed" && <>
             <Field label="Genel hız limiti (KB/sn, 0 = sınırsız)"><input type="number" min={0} className="field" value={Math.round(s.speed.globalLimit / 1024)} onChange={(e) => set("speed", { globalLimit: +e.target.value * 1024 })} /></Field>
