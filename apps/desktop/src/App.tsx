@@ -6,7 +6,8 @@ import { NewDownloadDialog } from "./components/NewDownloadDialog";
 import { Modal } from "./components/Modal";
 import { ExtensionSetupDialog, extensionSetupDismissed } from "./components/ExtensionSetupDialog";
 import type { RowAction } from "./components/DownloadTable";
-import { Sidebar, type View } from "./components/Sidebar";
+import { ITEMS, Sidebar, type View } from "./components/Sidebar";
+import { getNavPrefsNow, orderedIds, setNavPrefs, useNavPrefs } from "./lib/navPrefs";
 import { TopBar } from "./components/TopBar";
 import { DownloadTable } from "./components/DownloadTable";
 import { PageHeader } from "./components/ui";
@@ -33,13 +34,25 @@ const FILTERS: Partial<Record<View, (d: Download) => boolean>> = {
   video: (d) => d.category === "video" || d.source === "video",
 };
 
+/** Kullanıcının eklediği sekmeler: "cat:<kategori>" ya da "queue:<kuyruk>". */
+function viewFilter(view: View): ((d: Download) => boolean) | undefined {
+  if (view.startsWith("cat:")) { const id = view.slice(4); return (d) => d.category === id; }
+  if (view.startsWith("queue:")) { const id = view.slice(6); return (d) => d.queueId === id; }
+  return FILTERS[view];
+}
+
 function resolveTheme(pref: string | undefined): "dark" | "light" {
   if (pref === "light" || pref === "dark") return pref;
   return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
 export default function App() {
-  const [view, setView] = useState<View>("all");
+  const nav = useNavPrefs();
+  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<View>(() => {
+    const vis = orderedIds(ITEMS.map((i) => i.id), getNavPrefsNow()).filter((id) => !getNavPrefsNow().hidden.includes(id));
+    return (vis.includes("all") ? "all" : vis[0] ?? "settings") as View;
+  });
   const [query, setQuery] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [downloads, setDownloads] = useState<Download[]>([]);
@@ -218,7 +231,7 @@ export default function App() {
   };
 
   const filtered = useMemo(() => {
-    const f = FILTERS[view] ?? (() => true);
+    const f = viewFilter(view) ?? (() => true);
     const q = query.trim().toLocaleLowerCase("tr");
     return downloads.filter((d) => f(d) && (!q || d.fileName.toLocaleLowerCase("tr").includes(q) || d.url.toLowerCase().includes(q)));
   }, [downloads, view, query]);
@@ -226,8 +239,23 @@ export default function App() {
   const counts = useMemo(() => {
     const c: Partial<Record<View, number>> = {};
     for (const k of Object.keys(FILTERS) as View[]) c[k] = downloads.filter(FILTERS[k]!).length;
+    for (const t of nav.custom) c[t.id as View] = downloads.filter(viewFilter(t.id as View)!).length;
     return c;
-  }, [downloads]);
+  }, [downloads, nav]);
+  // Açık sekme menüden kaldırıldıysa ilk görünen sekmeye geç (Ayarlar, Geçmiş ve arama yine açılabilir).
+  const visible = useMemo(() => orderedIds(ITEMS.map((i) => i.id), nav).filter((id) => !nav.hidden.includes(id)), [nav]);
+  useEffect(() => {
+    if (view === "settings" || view === "history" || visible.includes(view)) return;
+    if (view.includes(":") && !nav.custom.some((c) => c.id === view)) setView((visible[0] as View) ?? "settings");
+    else if (!view.includes(":") && nav.hidden.includes(view) && !query) setView((visible[0] as View) ?? "settings");
+  }, [visible, view, nav, query]);
+  // Silinen kategori/kuyruğun sekmesi menüden düşer.
+  useEffect(() => {
+    if (!categories.length || !queues.length) return;
+    const keep = nav.custom.filter((c) => (c.kind === "cat" ? categories.some((x) => x.id === c.ref) : queues.some((x) => x.id === c.ref)));
+    if (keep.length !== nav.custom.length) setNavPrefs({ ...nav, custom: keep }, "menu:prune");
+  }, [categories, queues, nav]);
+  const viewTitle = nav.names[view] || nav.custom.find((c) => c.id === view)?.name || (view.includes(":") ? "" : t(`nav.${view}` as never));
 
   if (!inTauri) {
     return (
@@ -247,10 +275,10 @@ export default function App() {
   else if (view === "queues") content = <Queues queues={queues} reload={reload} />;
   else if (view === "scheduled") content = <Scheduler key={afterRev} queues={queues} downloads={downloads} live={live} onAction={onAction} />;
   else if (view === "history") content = <History showErrors={historyErrors} onShowErrors={setHistoryErrors} />;
-  else if (view === "settings") content = settings && <SettingsPage settings={settings} info={info} onSaved={setSettings} />;
+  else if (view === "settings") content = settings && <SettingsPage key={settingsTab ?? "s"} initialTab={settingsTab} settings={settings} info={info} onSaved={setSettings} categories={categories} queues={queues} />;
   else content = (
     <div>
-      <PageHeader title={t(`nav.${view}` as never)} subtitle={`${filtered.length} indirme`} actions={
+      <PageHeader title={viewTitle} subtitle={`${filtered.length} indirme`} actions={
         <div className="flex gap-2">
           <button className="btn btn-ghost" onClick={() => api.resumeAll().then(reload).catch((e) => flash(e.message))}><Play size={15} /> Tümünü sürdür</button>
           <button className="btn btn-ghost" onClick={() => api.pauseAll().then(reload).catch((e) => flash(e.message))}><Pause size={15} /> Tümünü duraklat</button>
@@ -265,9 +293,9 @@ export default function App() {
     <div className="flex h-full flex-col">
       {inTauri && <TitleBar title={info?.productName ?? "Nexus Download Manager"} />}
     <div className={`app-shell flex min-h-0 flex-1${inTauri ? " with-titlebar" : ""}`}>
-      <Sidebar view={view} onChange={(v) => { if (v === "history") setHistoryErrors(false); setView(v); }} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
+      <Sidebar onEditMenu={() => { setSettingsTab("menu"); setView("settings"); }} view={view} onChange={(v) => { if (v === "history") setHistoryErrors(false); if (v === "settings") setSettingsTab(undefined); setView(v); }} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
       <div className="app-panel app-main flex min-w-0 flex-1 flex-col">
-        <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && FILTERS[view] == null) setView("all"); }}
+        <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && viewFilter(view) == null) setView("all"); }}
           totalSpeed={totalSpeed} theme={theme} wallOn={!!wall.id} onToggleTheme={toggleTheme}
           onNew={() => setNewUrl("")} onPaste={() => pasteUrl()}
           notice={unseenErrors} onBell={() => { setUnseenErrors(0); setHistoryErrors(true); setView("history"); }} />

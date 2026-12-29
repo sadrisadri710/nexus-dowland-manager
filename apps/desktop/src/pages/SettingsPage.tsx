@@ -1,24 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { getDeleteChoice, setDeleteChoice, type DeleteChoice } from "../lib/deleteChoice";
+import { MenuEditor } from "../components/MenuEditor";
 import { ThemePicker } from "../components/ThemePicker";
 import { playChime } from "../lib/chime";
 import { pushUndo, undoLast, useUndoCount } from "../lib/undo";
 import { Check, FolderOpen, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Modal } from "../components/Modal";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import type { AppInfo, Settings, SiteRule, ToolStatus, UpdateInfo } from "../lib/types";
+import type { AppInfo, Category, Queue, Settings, SiteRule, ToolStatus, UpdateInfo } from "../lib/types";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
 import { ErrorNote, Field, PageHeader, Toggle } from "../components/ui";
 
 const TABS = [
-  ["general", "Genel"], ["connection", "Bağlantı"], ["download", "İndirme"], ["speed", "Hız"],
+  ["general", "Genel"], ["menu", "Sol menü"], ["connection", "Bağlantı"], ["download", "İndirme"], ["speed", "Hız"],
   ["filetypes", "Dosya türleri"], ["browser", "Tarayıcı"], ["video", "Video siteleri"], ["proxy", "Proxy"], ["about", "Hakkında"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
-export function SettingsPage({ settings, info, onSaved }: { settings: Settings; info: AppInfo | null; onSaved: (s: Settings) => void }) {
-  const [tab, setTab] = useState<Tab>("general");
+export function SettingsPage({ settings, info, onSaved, categories = [], queues = [], initialTab }: { initialTab?: string; settings: Settings; info: AppInfo | null; onSaved: (s: Settings) => void; categories?: Category[]; queues?: Queue[] }) {
+  const [tab, setTab] = useState<Tab>((TABS.some(([k]) => k === initialTab) ? initialTab : "general") as Tab);
   const [s, setS] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -300,6 +301,7 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
               {proxyMsg && <span className="text-[12px] muted">{proxyMsg}</span>}
             </div>
           )}
+          {tab === "menu" && <MenuEditor categories={categories} queues={queues} />}
           {tab === "about" && info && (
             <div className="space-y-1.5 py-3 text-[13px]">
               <div className="text-base font-bold">{info.productName} <span className="muted font-normal">v{info.version}</span></div>
