@@ -66,7 +66,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [pendingUpd, setPendingUpd] = useState<{ app: UpdateInfo | null; components: boolean } | null>(null);
-  const [seasonOffer, setSeasonOffer] = useState<{ theme: SeasonalTheme; image: string }[] | null>(null);
+  const [seasonOffer, setSeasonOffer] = useState<{ theme: SeasonalTheme; image: string; icon?: string | null }[] | null>(null);
   const [seasonPick, setSeasonPick] = useState(0);
   const [updating, setUpdating] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -382,7 +382,10 @@ export default function App() {
             <button className="btn btn-ghost" onClick={() => answerSeason(false)}>Hayır</button>
             <button className="btn btn-primary" autoFocus onClick={() => answerSeason(true)}>Kullan</button>
           </>}>
-            <img src={cur.image} alt="" className="mb-3 aspect-video w-full rounded-lg object-cover" />
+            <div className="relative mb-3">
+              <img src={cur.image} alt="" className="aspect-video w-full rounded-lg object-cover" />
+              {seasonOffer.find((o) => o.icon)?.icon && <img src={seasonOffer.find((o) => o.icon)!.icon!} alt="" title="Dönem boyunca uygulama simgesi" className="absolute bottom-2 right-2 h-16 w-16 drop-shadow-lg" />}
+            </div>
             {seasonOffer.length > 1 && (
               <div className="mb-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${seasonOffer.length}, 1fr)` }}>
                 {seasonOffer.map((o, i) => (

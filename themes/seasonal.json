@@ -1,6 +1,31 @@
 {
   "themes": [
     {
+      "id": "yilbasi-2027-kizak-gecesi",
+      "name": "Kızaklı Noel gecesi",
+      "accent": "#ff8fd8",
+      "accent2": "#ffc35a",
+      "base": [
+        18,
+        16,
+        52
+      ],
+      "image": "yilbasi-2027-kizak-gecesi.jpg",
+      "prompt": "Yılbaşı teması hazır",
+      "starts": "2026-12-28",
+      "ends": "2027-01-05",
+      "mode": "dark",
+      "languages": [],
+      "decorations": [
+        "santa-hat",
+        "snow-cap",
+        "snowfall"
+      ],
+      "sha256": "30a234c6cf925c7a236aad89faf23c66c7256c729db35654808aa2a40491d4ab",
+      "icon": "yilbasi-2027-simge.png",
+      "iconSha256": "7fa56c3805a90e1786d252a6450628f817117c0b335610203d4af53fccf2e81b"
+    },
+    {
       "id": "yilbasi-2027-noel-gecesi",
       "name": "Noel gecesi",
       "accent": "#ff5a5f",
@@ -21,7 +46,9 @@
         "snow-cap",
         "snowfall"
       ],
-      "sha256": "6bcbb9abfff7bf7d93388338044b1f9616f53117be7931c40290f578b6f9ecdd"
+      "sha256": "6bcbb9abfff7bf7d93388338044b1f9616f53117be7931c40290f578b6f9ecdd",
+      "icon": "yilbasi-2027-simge.png",
+      "iconSha256": "7fa56c3805a90e1786d252a6450628f817117c0b335610203d4af53fccf2e81b"
     },
     {
       "id": "yilbasi-2027-kutup-isigi",
@@ -44,7 +71,9 @@
         "snow-cap",
         "snowfall"
       ],
-      "sha256": "2337acf6f7fd5cc5bd27ff9ba3ccd8fcd0d7df1d036402d2641d2fb23923d789"
+      "sha256": "2337acf6f7fd5cc5bd27ff9ba3ccd8fcd0d7df1d036402d2641d2fb23923d789",
+      "icon": "yilbasi-2027-simge.png",
+      "iconSha256": "7fa56c3805a90e1786d252a6450628f817117c0b335610203d4af53fccf2e81b"
     },
     {
       "id": "yilbasi-2027-ay-isigi",
@@ -67,7 +96,9 @@
         "snow-cap",
         "snowfall"
       ],
-      "sha256": "992f6e139600f6a28e865826c37a44e36c49ef9fa0a6da20ad58d22821747843"
+      "sha256": "992f6e139600f6a28e865826c37a44e36c49ef9fa0a6da20ad58d22821747843",
+      "icon": "yilbasi-2027-simge.png",
+      "iconSha256": "7fa56c3805a90e1786d252a6450628f817117c0b335610203d4af53fccf2e81b"
     }
   ]
 }

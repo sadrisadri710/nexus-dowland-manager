@@ -600,6 +600,8 @@ pub struct SeasonalOffer {
     pub theme: nexus_core::seasonal::SeasonalTheme,
     /// Doğrulanmış görsel, veri adresi olarak (arayüz kendi deposunda saklar).
     pub image: String,
+    /// Dönem simgesi (varsa), önizleme için.
+    pub icon: Option<String>,
 }
 
 /// Bugün için önerilecek dönem temaları; yoksa ya da ayar kapalıysa boş liste. Hatalar sessizce atlanır.
@@ -618,10 +620,51 @@ pub async fn seasonal_theme(app: tauri::AppHandle, state: State<'_, AppState>) -
     for theme in themes {
         if let Ok((_, bytes)) = nexus_core::seasonal::image(&client, &theme, &dir).await {
             let image = format!("data:{};base64,{}", nexus_core::seasonal::mime_of(&theme.image), nexus_core::seasonal::base64(&bytes));
-            out.push(SeasonalOffer { theme, image });
+            let icon = nexus_core::seasonal::icon(&client, &theme, &dir).await.ok().flatten()
+                .map(|b| format!("data:image/png;base64,{}", nexus_core::seasonal::base64(&b)));
+            out.push(SeasonalOffer { theme, image, icon });
         }
     }
     Ok(out)
+}
+
+/// Dönem simgesini pencereye, görev çubuğuna ve tepsiye uygular; `None` uygulamanın kendi simgesine döner.
+/// Yalnız önbellekteki, özeti doğrulanan dosya kullanılır.
+#[tauri::command]
+pub fn set_seasonal_icon(app: tauri::AppHandle, name: Option<String>, sha256: Option<String>) -> CmdResult<bool> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("donem-temalari");
+    let bytes = match (name, sha256) {
+        (Some(n), Some(h)) => nexus_core::seasonal::cached_icon(&dir, &n, &h),
+        _ => None,
+    };
+    // Masaüstü ve Başlat menüsü kısayolları da (arka planda; birkaç saniye sürebilir).
+    let (ico, state) = (dir.join("simge.ico"), dir.join("kisayol-simgeleri.json"));
+    match bytes.clone() {
+        Some(b) => {
+            std::thread::spawn(move || {
+                if std::fs::create_dir_all(ico.parent().unwrap()).is_ok() && std::fs::write(&ico, crate::shortcut_icon::png_to_ico(&b)).is_ok() {
+                    if let Err(e) = crate::shortcut_icon::apply(&ico, &state) { tracing::warn!("kısayol simgesi değiştirilemedi: {e}"); }
+                }
+            });
+        }
+        None => {
+            std::thread::spawn(move || {
+                if let Err(e) = crate::shortcut_icon::restore(&state) { tracing::warn!("kısayol simgesi geri alınamadı: {e}"); }
+                let _ = std::fs::remove_file(&ico);
+            });
+        }
+    }
+    let custom = bytes.and_then(|b| tauri::image::Image::from_bytes(&b).ok());
+    let applied = custom.is_some();
+    let Some(icon) = custom.or_else(|| app.default_window_icon().cloned()) else { return Ok(false) };
+    for w in app.webview_windows().values() {
+        let _ = w.set_icon(icon.clone());
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_icon(Some(icon));
+    }
+    Ok(applied)
 }
 
 // ---------------- pano ----------------

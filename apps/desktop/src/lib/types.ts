@@ -102,5 +102,5 @@ export interface PlaylistInfo { title: string; entries: PlaylistEntry[]; }
 
 export interface SeasonalTheme {
   id: string; name: string; prompt?: string | null; starts: string; ends: string;
-  mode: "dark" | "light"; accent: string; accent2: string; base: [number, number, number]; image: string; sha256: string; languages: string[]; decorations?: string[];
+  mode: "dark" | "light"; accent: string; accent2: string; base: [number, number, number]; image: string; sha256: string; languages: string[]; decorations?: string[]; icon?: string | null; iconSha256?: string | null;
 }

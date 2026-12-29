@@ -2,6 +2,7 @@ import { pushUndo } from "./undo";
 // Görsel temalar: arka plan resmi + buzlu cam paneller. Yalnız bu bilgisayarda saklanır
 // (tercihler localStorage'da, kullanıcının kendi görseli IndexedDB'de).
 import { useSyncExternalStore } from "react";
+import { api } from "./api";
 
 export type Rgb = [number, number, number];
 export interface WallTheme {
@@ -55,6 +56,9 @@ export interface SeasonalPrefs {
   id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb;
   /** Uygulamada hazır süslemeler: santa-hat, snow-cap, snowfall */
   decorations?: string[];
+  /** Dönem simgesi (önbellekteki dosya adı ve özeti) */
+  icon?: string | null;
+  iconSha256?: string | null;
   /** Dönem teması açılmadan önceki tema kimliği */
   prev: string;
 }
@@ -75,6 +79,8 @@ function load(): WallPrefs {
 let prefs: WallPrefs = load();
 let customUrl: string | null = null;
 let seasonalUrl: string | null = null;
+/** En son uygulanan dönem simgesi ("" = varsayılan, null = henüz hiç ayarlanmadı) */
+let appliedIcon: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => { for (const l of listeners) l(); };
 
@@ -127,6 +133,13 @@ export function apply() {
   const vars = ["--wall-image", "--wall-dim", "--wall-blur", "--surface", "--surface-2", "--border", "--bg", "--surface-solid", "--color-accent", "--color-violet", "--color-accent-strong", "--text", "--muted", "--shell", "--accent-text"];
   const deco = t && t.id === SEASONAL_ID ? (prefs.seasonal?.decorations ?? []).filter((d) => DECORATIONS.includes(d)) : [];
   if (deco.length) el.dataset.deco = deco.join(" "); else delete el.dataset.deco;
+  // Dönem simgesi yalnız dönem teması görünürken (pencere, görev çubuğu, tepsi, kısayollar).
+  const s = t && t.id === SEASONAL_ID ? prefs.seasonal : null;
+  const wantIcon = s?.icon && s.iconSha256 ? `${s.icon}|${s.iconSha256}` : "";
+  if (wantIcon !== appliedIcon && (wantIcon || appliedIcon !== null)) {
+    appliedIcon = wantIcon;
+    if ("__TAURI_INTERNALS__" in window) api.setSeasonalIcon(s?.icon && wantIcon ? s.icon : null, s?.iconSha256 && wantIcon ? s.iconSha256 : null).catch(() => {});
+  }
   if (!t) {
     delete el.dataset.wall;
     for (const v of vars) el.style.removeProperty(v);
@@ -220,13 +233,13 @@ export function markSeasonalAsked(id: string) {
 }
 
 /** Kullanıcı kabul etti: görseli saklar ve temayı dönem sonuna kadar açar. */
-export async function startSeasonal(t: { id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb; decorations?: string[] }, image: string) {
+export async function startSeasonal(t: { id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb; decorations?: string[]; icon?: string | null; iconSha256?: string | null }, image: string) {
   if (!/^data:image\/(jpeg|png|webp);base64,/.test(image)) throw new Error("Tema görseli geçersiz.");
   await idbPut(image, "donem");
   seasonalUrl = image;
   const prev = prefs.id === SEASONAL_ID ? (prefs.seasonal?.prev ?? "") : prefs.id;
   markSeasonalAsked(t.id);
-  setWallPrefs({ id: SEASONAL_ID, seasonal: { id: t.id, name: t.name, ends: t.ends, mode: t.mode, accent: t.accent, accent2: t.accent2, base: t.base, decorations: (t.decorations ?? []).filter((d) => DECORATIONS.includes(d)), prev } });
+  setWallPrefs({ id: SEASONAL_ID, seasonal: { id: t.id, name: t.name, ends: t.ends, mode: t.mode, accent: t.accent, accent2: t.accent2, base: t.base, decorations: (t.decorations ?? []).filter((d) => DECORATIONS.includes(d)), icon: t.icon ?? null, iconSha256: t.iconSha256 ?? null, prev } });
 }
 
 /** Dönem temasını bitirir; kullanıcı arada başka tema seçmediyse önceki temaya döner. */
@@ -234,6 +247,8 @@ export async function endSeasonal() {
   const s = prefs.seasonal;
   await idbPut(null, "donem").catch(() => {});
   seasonalUrl = null;
+  appliedIcon = "";
+  if ("__TAURI_INTERNALS__" in window) api.setSeasonalIcon(null, null).catch(() => {});
   const back = prefs.id === SEASONAL_ID ? (s?.prev ?? "") : prefs.id;
   const ok = back === CUSTOM_ID ? !!customUrl : back === "" || WALL_THEMES.some((t) => t.id === back);
   prefs = { ...prefs, id: ok ? back : "", seasonal: null };

@@ -34,6 +34,22 @@ pub struct SeasonalTheme {
     /// Uygulamada hazır süslemeler; bilinmeyenler atılır.
     #[serde(default)]
     pub decorations: Vec<String>,
+    /// Dönem boyunca kullanılacak uygulama simgesi (png, en çok 512 KB) ve özeti.
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub icon_sha256: Option<String>,
+}
+
+fn safe_name(s: &str, exts: &[&str]) -> bool {
+    s.len() <= 60
+        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+        && !s.contains("..")
+        && exts.iter().any(|e| s.ends_with(e))
+}
+
+fn is_sha(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 pub const DECORATIONS: [&str; 3] = ["santa-hat", "snow-cap", "snowfall"];
@@ -60,16 +76,19 @@ fn date(s: &str) -> Option<NaiveDate> {
 /// Şema denetimi: geçersiz kayıt sessizce atlanır.
 pub fn valid(t: &SeasonalTheme) -> bool {
     let id_ok = !t.id.is_empty() && t.id.len() <= 40 && t.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    let img_ok = t.image.len() <= 60
-        && t.image.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
-        && !t.image.contains("..")
-        && [".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| t.image.ends_with(e));
+    let img_ok = safe_name(&t.image, &[".jpg", ".jpeg", ".png", ".webp"]);
+    let icon_ok = match (&t.icon, &t.icon_sha256) {
+        (None, None) => true,
+        (Some(i), Some(h)) => safe_name(i, &[".png"]) && is_sha(h),
+        _ => false,
+    };
     let dates_ok = match (date(&t.starts), date(&t.ends)) {
         (Some(a), Some(b)) => b >= a && (b - a).num_days() <= MAX_DAYS,
         _ => false,
     };
     id_ok
         && img_ok
+        && icon_ok
         && dates_ok
         && !t.name.trim().is_empty()
         && t.name.chars().count() <= 40
@@ -77,8 +96,7 @@ pub fn valid(t: &SeasonalTheme) -> bool {
         && matches!(t.mode.as_str(), "dark" | "light")
         && is_hex_color(&t.accent)
         && is_hex_color(&t.accent2)
-        && t.sha256.len() == 64
-        && t.sha256.chars().all(|c| c.is_ascii_hexdigit())
+        && is_sha(&t.sha256)
 }
 
 /// Bugün geçerli olan (ve dile uyan) temalar; kullanıcı aralarından seçer (en çok 4).
@@ -133,32 +151,53 @@ pub async fn active(client: &reqwest::Client, language: &str) -> Result<Vec<Seas
     Ok(pick_all(&list.themes, chrono::Local::now().date_naive(), language))
 }
 
-/// Görseli indirir (önbellekte doğrulanmış kopyası varsa onu kullanır) ve özetini denetler.
-pub async fn image(client: &reqwest::Client, t: &SeasonalTheme, cache_dir: &Path) -> Result<(PathBuf, Vec<u8>)> {
-    if !valid(t) {
-        return Err(NexusError::Other("Tema bilgisi geçersiz.".into()));
-    }
-    let path = cache_dir.join(&t.image);
+async fn fetch_verified(client: &reqwest::Client, name: &str, sha: &str, max: usize, cache_dir: &Path) -> Result<(PathBuf, Vec<u8>)> {
+    let path = cache_dir.join(name);
     if let Ok(b) = std::fs::read(&path) {
-        if crate::update::sha256_hex(&b).eq_ignore_ascii_case(&t.sha256) {
+        if crate::update::sha256_hex(&b).eq_ignore_ascii_case(sha) {
             return Ok((path, b));
         }
     }
     let base = base_url().ok_or_else(|| NexusError::Other("Tema deposu yapılandırılmamış.".into()))?;
-    let bytes = get_limited(client, &format!("{base}/seasonal/{}", t.image), MAX_IMAGE).await?;
-    if !crate::update::sha256_hex(&bytes).eq_ignore_ascii_case(&t.sha256) {
-        return Err(NexusError::Other("Tema görseli doğrulanamadı.".into()));
+    let bytes = get_limited(client, &format!("{base}/seasonal/{name}"), max).await?;
+    if !crate::update::sha256_hex(&bytes).eq_ignore_ascii_case(sha) {
+        return Err(NexusError::Other("Tema dosyası doğrulanamadı.".into()));
     }
     std::fs::create_dir_all(cache_dir)?;
     std::fs::write(&path, &bytes)?;
     Ok((path, bytes))
 }
 
+/// Görseli indirir (önbellekte doğrulanmış kopyası varsa onu kullanır) ve özetini denetler.
+pub async fn image(client: &reqwest::Client, t: &SeasonalTheme, cache_dir: &Path) -> Result<(PathBuf, Vec<u8>)> {
+    if !valid(t) {
+        return Err(NexusError::Other("Tema bilgisi geçersiz.".into()));
+    }
+    fetch_verified(client, &t.image, &t.sha256, MAX_IMAGE, cache_dir).await
+}
+
+/// Dönem simgesini indirir ve doğrular (yoksa None).
+pub async fn icon(client: &reqwest::Client, t: &SeasonalTheme, cache_dir: &Path) -> Result<Option<Vec<u8>>> {
+    match (&t.icon, &t.icon_sha256) {
+        (Some(i), Some(h)) if valid(t) => Ok(Some(fetch_verified(client, i, h, 512 * 1024, cache_dir).await?.1)),
+        _ => Ok(None),
+    }
+}
+
+/// Önbellekteki, özeti tutan simge (uygulama açılışında; ağ gerekmez).
+pub fn cached_icon(cache_dir: &Path, name: &str, sha: &str) -> Option<Vec<u8>> {
+    if !safe_name(name, &[".png"]) || !is_sha(sha) {
+        return None;
+    }
+    std::fs::read(cache_dir.join(name)).ok().filter(|b| crate::update::sha256_hex(b).eq_ignore_ascii_case(sha))
+}
+
 /// Önbellekte yalnız bu dönemin görselleri kalır (eskiler yer kaplamasın).
 pub fn prune_cache(cache_dir: &Path, keep: &[SeasonalTheme]) {
     if let Ok(rd) = std::fs::read_dir(cache_dir) {
         for e in rd.flatten() {
-            if !keep.iter().any(|t| e.file_name() == std::ffi::OsStr::new(&t.image)) {
+            let n = e.file_name();
+            if !keep.iter().any(|t| n == std::ffi::OsStr::new(&t.image) || t.icon.as_deref().is_some_and(|i| n == std::ffi::OsStr::new(i))) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -192,6 +231,7 @@ mod tests {
             id: id.into(), name: "Yılbaşı".into(), prompt: None, starts: a.into(), ends: b.into(), mode: "dark".into(),
             accent: "#ff4f6d".into(), accent2: "#ffd36b".into(), base: [10, 14, 30], image: format!("{id}.jpg"),
             sha256: "a".repeat(64), languages: vec![], decorations: vec!["santa-hat".into(), "<script>".into()],
+            icon: None, icon_sha256: None,
         }
     }
 
@@ -210,6 +250,13 @@ mod tests {
         bad.accent = "red;}".into();
         assert!(!valid(&bad));
         assert!(!valid(&t("uzun", "2026-01-01", "2026-12-31")), "45 günden uzun dönem reddedilir");
+        let mut ic = t("ic", "2026-12-28", "2027-01-05");
+        ic.icon = Some("simge.png".into());
+        assert!(!valid(&ic), "özetsiz simge reddedilir");
+        ic.icon_sha256 = Some("b".repeat(64));
+        assert!(valid(&ic));
+        ic.icon = Some("../x.png".into());
+        assert!(!valid(&ic));
         let mut tr = t("ekim", "2026-12-28", "2027-01-05");
         tr.languages = vec!["tr".into()];
         assert!(pick(&[tr.clone()], d("2026-12-30"), "en").is_none());

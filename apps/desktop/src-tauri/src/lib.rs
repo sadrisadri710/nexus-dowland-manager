@@ -3,6 +3,7 @@ mod commands;
 mod ext_setup;
 mod native_host;
 mod power;
+mod shortcut_icon;
 mod state;
 
 use std::sync::atomic::Ordering;
@@ -209,6 +210,7 @@ pub fn run() {
             commands::finished_log,
             commands::check_all_updates,
             commands::seasonal_theme,
+            commands::set_seasonal_icon,
             commands::apply_updates,
             commands::clipboard_read,
             commands::clipboard_write,
