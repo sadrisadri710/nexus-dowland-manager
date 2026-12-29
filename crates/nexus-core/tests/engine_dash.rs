@@ -88,3 +88,47 @@ async fn dash_video_and_audio_are_muxed_into_one_mp4() {
     let decode = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&out).args(["-f", "null", "-"]).output().unwrap();
     assert!(decode.status.success() && decode.stderr.is_empty(), "çözme hatası: {}", String::from_utf8_lossy(&decode.stderr));
 }
+
+/// WebM DASH (VP9 + Opus): ffmpeg varsa görüntü ve ses yeniden kodlanmadan tek .webm'de birleşir.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn webm_dash_is_merged_with_ffmpeg() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        eprintln!("ffmpeg yok, test atlandı");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let ok = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=15", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+               "-t", "3", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "200k", "-g", "15", "-c:a", "libopus",
+               "-map", "0:v", "-map", "1:a", "-f", "dash", "-dash_segment_type", "webm", "-seg_duration", "1", "-use_template", "1", "-use_timeline", "1"])
+        .arg(src.join("manifest.mpd"))
+        .status()
+        .unwrap()
+        .success();
+    if !ok { eprintln!("ffmpeg WebM DASH üretemedi, test atlandı"); return; }
+    let base = static_server(src).await;
+    let db = Database::open(&dir.path().join("nexus.db")).unwrap();
+    let eng = Engine::new(db, dir.path().join("data"), dir.path().join("Downloads")).unwrap();
+    eng.spawn_background();
+    let d = eng
+        .add(NewDownload { url: format!("{base}/manifest.mpd"), file_name: None, save_dir: None, connections: None, queue_id: None, referrer: None, expected_sha256: None, start_paused: false, source: "test".into(), cookies: None, user_agent: None, media_kind: None })
+        .await
+        .unwrap();
+    let t = Instant::now();
+    let d = loop {
+        let d = eng.db().get_download(&d.id).unwrap();
+        if matches!(d.status, DownloadStatus::Completed | DownloadStatus::Failed) { break d; }
+        assert!(t.elapsed() < Duration::from_secs(60), "zaman aşımı");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert!(d.file_name.ends_with(".webm"), "{}", d.file_name);
+    let out = std::path::Path::new(&d.save_dir).join(&d.file_name);
+    let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0"]).arg(&out).output().unwrap();
+    let codecs = String::from_utf8_lossy(&probe.stdout);
+    assert!(codecs.contains("vp9") && codecs.contains("opus"), "iki iz bekleniyordu: {codecs}");
+    let extra = std::fs::read_dir(&d.save_dir).unwrap().count();
+    assert_eq!(extra, 1, "ayrı ses dosyası kalmamalı");
+}

@@ -111,14 +111,20 @@ fn build_client(s: &Settings) -> Result<reqwest::Client> {
     b.build().map_err(|e| NexusError::Other(format!("HTTP istemcisi oluşturulamadı: {e}")))
 }
 
-/// yt-dlp için proxy adresi. Parola komut satırında görünmesin diye eklenmez;
-/// kimlik doğrulamalı proxy'lerde video siteleri proxy'siz değil, sistem ayarıyla çalışır.
+/// yt-dlp için proxy adresi. Kimlik doğrulamalı proxy'de kullanıcı adı ve parola adrese eklenir;
+/// `site` bu adresi komut satırına değil yalnızca alt sürecin ortam değişkenlerine koyar (görünmesin diye).
 fn proxy_url(s: &Settings) -> Option<String> {
     match s.proxy.mode.as_str() {
         "none" => Some(String::new()),
-        "http" | "https" | "socks5" if !s.proxy.host.is_empty() && s.proxy.username.is_empty() => {
+        "http" | "https" | "socks5" if !s.proxy.host.is_empty() => {
             let scheme = if s.proxy.mode == "socks5" { "socks5" } else { s.proxy.mode.as_str() };
-            Some(format!("{scheme}://{}:{}", s.proxy.host, s.proxy.port))
+            let mut u = url::Url::parse(&format!("{scheme}://{}:{}", s.proxy.host, s.proxy.port)).ok()?;
+            if !s.proxy.username.is_empty() {
+                let pass = crate::secrets::get(crate::secrets::PROXY_PASSWORD).unwrap_or_default();
+                u.set_username(&s.proxy.username).ok()?;
+                u.set_password(Some(&pass)).ok()?;
+            }
+            Some(u.as_str().trim_end_matches('/').to_string())
         }
         _ => None,
     }

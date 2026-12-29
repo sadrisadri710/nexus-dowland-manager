@@ -366,6 +366,33 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
         concat(&dir, r.clone(), &p).await?;
         parts.push(p);
     }
+    // MP4 dışı kaplar (WebM vb.): ffmpeg varsa kopyalayarak (yeniden kodlamadan) tek dosyada birleştir.
+    let mut ff_merged = false;
+    if both && !muxable {
+        if let Some(ff_dir) = ctx.tools.find_ffmpeg(&ctx.video) {
+            let ext = if tracks.iter().all(|t| t.ext() == "webm") { "webm" } else { "mkv" };
+            let out = dir.join(format!("birlesik.{ext}"));
+            let ff = ff_dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+            let st = super::tools::command(&ff)
+                .args(["-y", "-loglevel", "error", "-i"])
+                .arg(&parts[0])
+                .arg("-i")
+                .arg(&parts[1])
+                .args(["-map", "0:v:0", "-map", "1:a:0", "-c", "copy"])
+                .arg(&out)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .await;
+            if matches!(st, Ok(s) if s.success()) && out.is_file() {
+                parts[0] = out;
+                d.file_name = format!("{stem}.{ext}");
+                ff_merged = true;
+            } else {
+                tracing::warn!("ffmpeg ile birleştirilemedi, ses ayrı dosyaya yazılacak");
+            }
+        }
+    }
     let main_tmp = if muxable {
         let out = dir.join("birlesik.mp4");
         let (v, a, o) = (parts[0].clone(), parts[1].clone(), out.clone());
@@ -378,8 +405,8 @@ pub async fn run(ctx: Arc<JobCtx>, id: String) -> Result<Outcome> {
     };
     let target = place(&main_tmp, &d.save_dir, &d.file_name, &ctx.cfg.overwrite_policy).await?;
     let mut total = tokio::fs::metadata(&target).await?.len();
-    if both && !muxable {
-        // WebM gibi kaplarda ses ayrı dosyaya yazılır (birleştirme yalnızca MP4 için).
+    if both && !muxable && !ff_merged {
+        // ffmpeg yoksa WebM gibi kaplarda ses ayrı dosyaya yazılır.
         let audio_name = format!("{stem} (ses).{}", tracks[1].ext());
         let at = place(&parts[1], &d.save_dir, &audio_name, &ctx.cfg.overwrite_policy).await?;
         total += tokio::fs::metadata(&at).await?.len();

@@ -260,11 +260,27 @@ fn common_args(t: &Resolved, proxy: Option<&str>) -> Vec<String> {
         a.push("--js-runtimes".into());
         a.push(js.arg());
     }
-    if let Some(p) = proxy {
+    // Parolalı proxy komut satırına yazılmaz (süreç listesinde görünür); ytdlp_command ortamla verir.
+    if let Some(p) = proxy.filter(|p| !has_credentials(p)) {
         a.push("--proxy".into());
         a.push(p.into());
     }
     a
+}
+
+fn has_credentials(proxy: &str) -> bool {
+    url::Url::parse(proxy).is_ok_and(|u| !u.username().is_empty())
+}
+
+/// yt-dlp komutu; parolalı proxy yalnızca bu alt sürecin ortam değişkenlerine konur.
+pub(crate) fn ytdlp_command(path: &Path, proxy: Option<&str>) -> tokio::process::Command {
+    let mut c = command(path);
+    if let Some(p) = proxy.filter(|p| has_credentials(p)) {
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+            c.env(k, p);
+        }
+    }
+    c
 }
 
 /// Sitenin istek sınırı / robot doğrulaması (bu durumda başka istemciyle hemen yeniden denemek sınırı uzatır).
@@ -365,7 +381,7 @@ async fn info_once(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Option
         None => None,
     };
     args.extend(["-J".to_string(), "--".to_string(), url.to_string()]);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(120), command(&t.ytdlp).args(&args).output()).await;
+    let out = tokio::time::timeout(std::time::Duration::from_secs(120), ytdlp_command(&t.ytdlp, proxy).args(&args).output()).await;
     if let Some(p) = jar {
         let _ = tokio::fs::remove_file(p).await;
     }
@@ -469,7 +485,7 @@ pub async fn playlist(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Opt
         None => None,
     };
     args.extend(["--yes-playlist", "--flat-playlist", "-J", "--", url].iter().map(|s| s.to_string()));
-    let out = tokio::time::timeout(std::time::Duration::from_secs(180), command(&t.ytdlp).args(&args).output()).await;
+    let out = tokio::time::timeout(std::time::Duration::from_secs(180), ytdlp_command(&t.ytdlp, proxy).args(&args).output()).await;
     if let Some(p) = jar {
         let _ = tokio::fs::remove_file(p).await;
     }
@@ -569,7 +585,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
             let mut a = args.clone();
             a.push("--load-info-json".into());
             a.push(j.display().to_string());
-            let r = run_process(&ctx, &id, &mut d, &tools, &a, &work).await;
+            let r = run_process(&ctx, &id, &mut d, &tools, &a, &work, proxy.as_deref()).await;
             if r.is_err() {
                 let _ = tokio::fs::remove_file(&j).await; // bayat olabilir; adresten yeniden dene
             }
@@ -585,7 +601,7 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
         }
         args.push("--".into());
         args.push(d.url.clone());
-        res = Some(run_process(&ctx, &id, &mut d, &tools, &args, &work).await);
+        res = Some(run_process(&ctx, &id, &mut d, &tools, &args, &work, proxy.as_deref()).await);
     }
     let res = res.unwrap();
     if used_cookies {
@@ -594,9 +610,10 @@ pub async fn run(ctx: Arc<JobCtx>, id: String, tools: Resolved, proxy: Option<St
     res
 }
 
-async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Download, tools: &Resolved, args: &[String], work: &Path) -> Result<Outcome> {
+#[allow(clippy::too_many_arguments)]
+async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Download, tools: &Resolved, args: &[String], work: &Path, proxy: Option<&str>) -> Result<Outcome> {
     let id = id.to_string();
-    let mut cmd = command(&tools.ytdlp);
+    let mut cmd = ytdlp_command(&tools.ytdlp, proxy);
     #[cfg(unix)]
     cmd.process_group(0);
     let mut child = cmd
@@ -749,6 +766,19 @@ fn largest_file(dir: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn proxy_password_never_on_command_line() {
+        let t = super::super::tools::Resolved { ytdlp: "yt-dlp".into(), ffmpeg_dir: None, js: None };
+        let plain = super::common_args(&t, Some("http://vekil:8080"));
+        assert!(plain.windows(2).any(|w| w[0] == "--proxy" && w[1] == "http://vekil:8080"));
+        let auth = super::common_args(&t, Some("http://ali:gizli%40parola@vekil:8080"));
+        assert!(!auth.iter().any(|a| a.contains("gizli") || a == "--proxy"), "{auth:?}");
+        let c = super::ytdlp_command(std::path::Path::new("yt-dlp"), Some("http://ali:gizli@vekil:8080"));
+        let envs: Vec<_> = c.as_std().get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().to_string(), v?.to_string_lossy().to_string()))).collect();
+        assert!(envs.iter().any(|(k, v)| k == "HTTPS_PROXY" && v.contains("gizli")));
+        assert!(c.as_std().get_args().all(|a| !a.to_string_lossy().contains("gizli")));
+    }
+
     #[test]
     fn parses_youtube_flat_playlist() {
         let j = r#"{"_type":"playlist","title":"Liste","entries":[

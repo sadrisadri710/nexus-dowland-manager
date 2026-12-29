@@ -76,7 +76,7 @@
 
 ### Bilinen eksikler
 - Kod imzalama sertifikası yok (SmartScreen uyarısı). Chrome Web Mağazası yayını yapılmadı (geliştirici modunda yükleme).
-- blob/MSE akışları algılanamaz (Chrome kısıtı); POST ile başlayan indirmeler aktarılamayabilir. WebM DASH'te ses ayrı dosyaya yazılır; çok bölümlü DASH ve bayt aralıklı SegmentList desteklenmez. FTP proxy kullanmaz.
+- blob/MSE akışları algılanamaz (Chrome kısıtı); POST ile başlayan indirmeler aktarılamayabilir. WebM DASH, ffmpeg yoksa sesi ayrı dosyaya yazar (ffmpeg varsa tek .webm); çok bölümlü DASH ve bayt aralıklı SegmentList desteklenmez. FTP proxy kullanmaz.
 - Çerezler yalnızca bellekte tutulduğu için oturum gerektiren bir indirme, uygulama yeniden açıldıktan sonra devam edemeyebilir.
 - İngilizce arayüz çevirisi kısmi. Firefox desteği yok (gelecek sürüm).
 - Windows'ta henüz elle denenmeyenler: MSI kurulumu, kaldırma, tepsi menüsü, uyku/kapatma eylemleri, Edge.
