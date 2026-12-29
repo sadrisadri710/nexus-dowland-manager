@@ -70,7 +70,7 @@ export function Sidebar({ view, onChange, counts, productName, onEditMenu }: {
       <div className="flex items-center gap-2.5 px-5 py-5">
         <span className="deco-hat-host"><img src="/logo.svg" className="h-8 w-8" alt="" /></span>
         <div className="leading-tight">
-          <div className="text-[13px] font-bold tracking-wide">{(ui.brand.name.trim() || productName.split(" ")[0]).toUpperCase()}</div>
+          <div className="text-[13px] font-bold tracking-wide">{ui.brand.name.trim() || productName.split(" ")[0].toLocaleUpperCase("tr")}</div>
           <div className="text-[11px] muted">{ui.brand.subtitle.trim() || productName.split(" ").slice(1).join(" ")}</div>
           {ui.brand.poweredBy.trim() && (ui.brand.poweredByUrl
             ? <button type="button" className="block text-left text-[10px] muted hover:underline" onClick={() => openUrl(ui.brand.poweredByUrl).catch(() => {})}>{ui.brand.poweredBy}</button>
