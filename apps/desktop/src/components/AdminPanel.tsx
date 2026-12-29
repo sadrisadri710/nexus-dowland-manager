@@ -119,7 +119,7 @@ export function AdminPanel({ info, onHide }: { info: AppInfo | null; onHide: () 
           <Field label='"Powered by" satırı' hint="Adın altında küçük yazılır. Boşsa görünmez.">
             <input className="field" maxLength={60} placeholder="Powered by …" value={d.brand.poweredBy} onChange={(e) => brand("poweredBy", e.target.value)} />
           </Field>
-          <Field label="Bağlantı (isteğe bağlı)" hint={linkBad ? "Bağlantı https:// ile başlamalı." : "Tıklanınca tarayıcıda açılır."}>
+          <Field label="Bağlantı (isteğe bağlı)" hint={linkBad ? "Bağlantı https:// ile başlamalı." : d.brand.poweredByUrl && !d.brand.poweredBy.trim() ? "Bağlantının görünmesi için \"Powered by\" satırını da doldurun." : "Sol üstteki \"Powered by\" yazısına tıklanınca tarayıcıda açılır."}>
             <input className="field" maxLength={200} placeholder="https://" value={d.brand.poweredByUrl} onChange={(e) => brand("poweredByUrl", e.target.value.trim())} />
           </Field>
         </div>

@@ -73,7 +73,7 @@ export function Sidebar({ view, onChange, counts, productName, onEditMenu }: {
           <div className="text-[13px] font-bold tracking-wide">{ui.brand.name.trim() || productName.split(" ")[0].toLocaleUpperCase("tr")}</div>
           <div className="text-[11px] muted">{ui.brand.subtitle.trim() || productName.split(" ").slice(1).join(" ")}</div>
           {ui.brand.poweredBy.trim() && (ui.brand.poweredByUrl
-            ? <button type="button" className="block text-left text-[10px] muted hover:underline" title={ui.brand.poweredByUrl} onClick={() => openUrl(ui.brand.poweredByUrl).catch(() => {})}>{ui.brand.poweredBy}</button>
+            ? <button type="button" className="block text-left text-[10px] muted hover:underline" title={ui.brand.poweredByUrl} onClick={() => openUrl(ui.brand.poweredByUrl).catch((e) => console.warn("bağlantı açılamadı", e))}>{ui.brand.poweredBy}</button>
             : <div className="text-[10px] muted">{ui.brand.poweredBy}</div>)}
         </div>
       </div>
