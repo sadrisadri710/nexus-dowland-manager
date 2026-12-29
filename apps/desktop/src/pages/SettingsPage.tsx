@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getDeleteChoice, setDeleteChoice, type DeleteChoice } from "../lib/deleteChoice";
+import { ThemePicker } from "../components/ThemePicker";
 import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { AppInfo, Settings, SiteRule, ToolStatus, UpdateInfo } from "../lib/types";
@@ -89,7 +90,10 @@ export function SettingsPage({ settings, info, onSaved }: { settings: Settings; 
         </div>
         <div className="card min-w-0 flex-1 divide-y divide-[var(--border)] px-6 py-3 fade-in" key={tab}>
           {tab === "general" && <>
-            <Field label="Tema">
+            <Field label="Görsel tema (arka plan)">
+              <ThemePicker />
+            </Field>
+            <Field label="Klasik tema (görsel seçilmediğinde)">
               <select className="field" value={s.general.theme} onChange={(e) => set("general", { theme: e.target.value as Settings["general"]["theme"] })}>
                 <option value="dark">Koyu</option><option value="light">Açık</option><option value="system">Sistem</option>
               </select>

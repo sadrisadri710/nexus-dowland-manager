@@ -18,6 +18,7 @@ import { Scheduler } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/SettingsPage";
 import { api, inTauri, onAfterDone, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
 import { getDeleteChoice, setDeleteChoice } from "./lib/deleteChoice";
+import { apply as applyWallpaper, initWallpaper, setWallPrefs, useWallPrefs, wallMode } from "./lib/wallpaper";
 import { setLanguage, t } from "./lib/i18n";
 import type { UpdateInfo, AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
@@ -185,12 +186,17 @@ export default function App() {
     } catch (e) { flash((e as Error).message); }
   };
 
-  const theme = resolveTheme(settings?.general.theme);
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  const wall = useWallPrefs();
+  useEffect(() => { void initWallpaper(); }, []);
+  // Görsel tema seçiliyse onun açık/koyu kipi geçerlidir.
+  const theme = wallMode() ?? resolveTheme(settings?.general.theme);
+  useEffect(() => { document.documentElement.dataset.theme = theme; applyWallpaper(); }, [theme, wall]);
   useEffect(() => { if (settings) setLanguage(settings.general.language); }, [settings]);
 
   const toggleTheme = async () => {
     if (!settings) return;
+    // Görsel tema açıkken düğme klasik temaya döner.
+    if (wall.id) setWallPrefs({ id: "" });
     const next = { ...settings, general: { ...settings.general, theme: theme === "dark" ? "light" : "dark" } } as Settings;
     try { setSettings(await api.saveSettings(next)); } catch (e) { setError((e as Error).message); }
   };
@@ -239,9 +245,9 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-full">
+    <div className="app-shell flex h-full">
       <Sidebar view={view} onChange={setView} counts={counts} productName={info?.productName ?? "Nexus Download Manager"} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="app-panel app-main flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQuery={(q) => { setQuery(q); if (q && FILTERS[view] == null) setView("all"); }}
           totalSpeed={totalSpeed} theme={theme} onToggleTheme={toggleTheme}
           onNew={() => setNewUrl("")} onPaste={pasteUrl}

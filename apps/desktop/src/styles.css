@@ -79,3 +79,31 @@ select.field option { background: var(--surface); color: var(--text); }
 tr:hover .sticky-actions { background: var(--surface-2); }
 .sticky-actions .extra { display: none; }
 tr:hover .sticky-actions .extra { display: inline-flex; }
+
+/* ---------- pencere düzeni: yuvarlak köşeli yüzen paneller (bütün temalarda) ---------- */
+:root { --shell: #e3e8f2; --surface-solid: var(--surface); }
+[data-theme="dark"] { --shell: #030814; }
+body { background: var(--shell); }
+.app-shell { padding: 10px; gap: 10px; box-sizing: border-box; }
+.app-panel { border: 1px solid var(--border); border-radius: 18px; overflow: hidden; }
+.app-main { background: var(--bg); }
+
+/* ---------- görsel temalar ---------- */
+html[data-wall] body {
+  background:
+    linear-gradient(rgba(0, 0, 0, var(--wall-dim, 0)), rgba(0, 0, 0, var(--wall-dim, 0))),
+    var(--wall-image) center / cover no-repeat fixed;
+}
+html[data-wall] .app-panel, html[data-wall] .card {
+  backdrop-filter: blur(var(--wall-blur, 16px)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--wall-blur, 16px)) saturate(1.2);
+}
+html[data-wall] .app-panel > header { background: transparent !important; }
+/* Pencereler (iletişim kutuları) ve yapışkan eylem sütunu okunur kalsın: neredeyse opak */
+html[data-wall] .modal-card { background: var(--surface-solid); }
+/* Eylem sütunu kartla aynı buzlu cam: ayrı opak şerit köşeyi keskin göstermesin, altından kayan yazı da okunmasın */
+html[data-wall] .sticky-actions { background: var(--surface); box-shadow: none; backdrop-filter: blur(calc(var(--wall-blur, 16px) + 8px)); -webkit-backdrop-filter: blur(calc(var(--wall-blur, 16px) + 8px)); }
+html[data-wall] tr:hover .sticky-actions { background: var(--surface-solid); }
+/* Pastel vurgu açık zeminde yazı olarak okunmaz: yazı/simge için koyulaştırılmış tonu kullan */
+html[data-wall] .text-accent { color: var(--accent-text, var(--color-accent)); }
+html[data-wall] select.field option { background: var(--surface-solid); }

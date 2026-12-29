@@ -44,7 +44,7 @@ export function Overview({ stats, downloads, totalSpeed }: { stats: Stats | null
               <AreaChart data={chart} margin={{ left: -10, right: 8, top: 4 }}>
                 <defs>
                   <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor="#22d3c5" stopOpacity={0.45} />
+                    <stop offset="0" stopColor="var(--color-accent)" stopOpacity={0.45} />
                     <stop offset="1" stopColor="#8b5cf6" stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
@@ -55,7 +55,7 @@ export function Overview({ stats, downloads, totalSpeed }: { stats: Stats | null
                   contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
                   formatter={(_v, _n, p) => [bytes((p.payload as { raw: number }).raw), "İndirilen"]}
                 />
-                <Area type="monotone" dataKey="mb" stroke="#22d3c5" strokeWidth={2} fill="url(#fill)" />
+                <Area type="monotone" dataKey="mb" stroke="var(--color-accent)" strokeWidth={2} fill="url(#fill)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>

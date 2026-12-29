@@ -44,7 +44,7 @@ export function Sidebar({ view, onChange, counts, productName }: {
     );
   };
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r hairline" style={{ background: "var(--surface)" }}>
+    <aside className="app-panel flex w-60 shrink-0 flex-col" style={{ background: "var(--surface)" }}>
       <div className="flex items-center gap-2.5 px-5 py-5">
         <img src="/logo.svg" className="h-8 w-8" alt="" />
         <div className="leading-tight">
