@@ -21,9 +21,9 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { api, inTauri, onAfterDone, onDownloadAlert, onEngine, onExternalAdd, type ExternalAdd } from "./lib/api";
 import { playChime } from "./lib/chime";
 import { getDeleteChoice, setDeleteChoice } from "./lib/deleteChoice";
-import { apply as applyWallpaper, initWallpaper, setWallPrefs, useWallPrefs, wallMode } from "./lib/wallpaper";
+import { apply as applyWallpaper, initWallpaper, markSeasonalAsked, seasonalAsked, setWallPrefs, startSeasonal, useWallPrefs, wallMode } from "./lib/wallpaper";
 import { setLanguage, t } from "./lib/i18n";
-import type { UpdateInfo, AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
+import type { UpdateInfo, SeasonalTheme, AfterDone, AppInfo, Category, Download, LiveProgress, Queue, Settings, Stats } from "./lib/types";
 
 const FILTERS: Partial<Record<View, (d: Download) => boolean>> = {
   all: () => true,
@@ -60,6 +60,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [pendingUpd, setPendingUpd] = useState<{ app: UpdateInfo | null; components: boolean } | null>(null);
+  const [seasonOffer, setSeasonOffer] = useState<{ theme: SeasonalTheme; image: string } | null>(null);
   const [updating, setUpdating] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [queues, setQueues] = useState<Queue[]>([]);
@@ -123,6 +124,21 @@ export default function App() {
     updateChecked.current = true;
     api.checkAllUpdates(settings.general.includePrerelease).then((u) => { if (u.app || u.components) setPendingUpd(u); }).catch(() => {});
   }, [settings]);
+  // Dönem teması (yılbaşı vb.): açılışta bir kez bakılır; her tema yalnız bir kez sorulur.
+  const seasonChecked = useRef(false);
+  useEffect(() => {
+    if (!settings || seasonChecked.current || !settings.general.seasonalThemes) return;
+    seasonChecked.current = true;
+    api.seasonalTheme().then((o) => { if (o && !seasonalAsked(o.theme.id)) setSeasonOffer(o); }).catch(() => {});
+  }, [settings]);
+  const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+  const answerSeason = async (use: boolean) => {
+    const o = seasonOffer;
+    setSeasonOffer(null);
+    if (!o) return;
+    if (!use) { markSeasonalAsked(o.theme.id); return; }
+    try { await startSeasonal(o.theme, o.image); } catch (e) { flash((e as Error).message); }
+  };
   // Süren indirme varken sorulmaz; bitince sorulur.
   const busyNow = downloads.some((d) => ["downloading", "probing", "retrying"].includes(d.status));
   const applyUpd = async () => {
@@ -347,6 +363,16 @@ export default function App() {
           <button className="btn btn-primary" autoFocus disabled={updating} onClick={applyUpd}>{updating ? "Güncelleniyor…" : "Güncelle"}</button>
         </>}>
           <p className="text-[13px]">{updating ? "Güncelleme yükleniyor; bitince Nexus kendiliğinden yeniden açılacak." : "Yeni güncelleme mevcut. Güncellensin mi?"}</p>
+        </Modal>
+      )}
+      {seasonOffer && !pendingUpd && (
+        <Modal title={seasonOffer.theme.name} onClose={() => answerSeason(false)} width={460} footer={<>
+          <button className="btn btn-ghost" onClick={() => answerSeason(false)}>Hayır</button>
+          <button className="btn btn-primary" autoFocus onClick={() => answerSeason(true)}>Kullan</button>
+        </>}>
+          <img src={seasonOffer.image} alt="" className="mb-3 h-40 w-full rounded-lg object-cover" />
+          <p className="text-[13px]">{seasonOffer.theme.prompt || `${seasonOffer.theme.name} hazır.`} {fmtDay(seasonOffer.theme.ends)} tarihine kadar kullanılsın mı?</p>
+          <p className="mt-1.5 text-[12px] muted">Süre bitince önceki temanız kendiliğinden geri gelir. Ayarlar'dan istediğiniz an bitirebilirsiniz.</p>
         </Modal>
       )}
       {clearDone && (

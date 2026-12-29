@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, PlaylistInfo, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo, FinishedEntry } from "./types";
+import type { AfterDone, Schedule, AppInfo, Category, Download, DownloadDetail, EngineEvent, ErrorLog, NewDownload, ProbeResult, Queue, ExtensionSetup, PlaylistInfo, Settings, SiteInfo, SiteRule, Stats, ToolStatus, UpdateInfo, FinishedEntry, SeasonalTheme } from "./types";
 
 /** Uygulama Tauri dışında (düz tarayıcıda) açıldıysa false. Sahte veri üretmeyiz. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -18,6 +18,7 @@ export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   checkAllUpdates: (includePrerelease: boolean) => call<{ app: UpdateInfo | null; components: boolean }>("check_all_updates", { includePrerelease }),
   applyUpdates: (components: boolean, appUpdate: boolean, includePrerelease: boolean) => call<void>("apply_updates", { components, appUpdate, includePrerelease }),
+  seasonalTheme: () => call<{ theme: SeasonalTheme; image: string } | null>("seasonal_theme"),
   checkUpdate: (includePrerelease: boolean) => call<UpdateInfo>("check_update", { includePrerelease }),
   siteInfo: (url: string, token?: string | null) => call<SiteInfo>("site_info", { url, token: token ?? null }),
   extensionSetup: () => call<ExtensionSetup>("extension_setup"),

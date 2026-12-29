@@ -35,7 +35,7 @@ export interface Stats {
 export interface Settings {
   general: {
     launchOnStartup: boolean; runInTray: boolean; closeToTray: boolean; language: string;
-    theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean; checkUpdates: boolean; includePrerelease: boolean;
+    theme: "dark" | "light" | "system"; notifications: boolean; notifyOnComplete: boolean; notifyOnError: boolean; preventSleep: boolean; checkUpdates: boolean; includePrerelease: boolean; seasonalThemes: boolean;
   };
   videoSites: { enabled: boolean; autoInstall: boolean; autoUpdate: boolean; ffmpegDir: string; defaultQuality: string; useBrowserCookies: boolean; };
   connection: {
@@ -99,3 +99,8 @@ export interface ConnectedBrowser { browser: string; extensionId: string | null;
 export interface ExtensionSetup { path: string | null; browsers: BrowserApp[]; connected: ConnectedBrowser[]; storeExtensionId: string | null; }
 export interface PlaylistEntry { url: string; title: string; duration: number | null; fileStem: string; }
 export interface PlaylistInfo { title: string; entries: PlaylistEntry[]; }
+
+export interface SeasonalTheme {
+  id: string; name: string; prompt?: string | null; starts: string; ends: string;
+  mode: "dark" | "light"; accent: string; accent2: string; base: [number, number, number]; image: string; sha256: string; languages: string[];
+}

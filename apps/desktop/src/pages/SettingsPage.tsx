@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getDeleteChoice, setDeleteChoice, type DeleteChoice } from "../lib/deleteChoice";
 import { MenuEditor } from "../components/MenuEditor";
 import { ThemePicker } from "../components/ThemePicker";
+import { endSeasonal, useWallPrefs } from "../lib/wallpaper";
 import { playChime } from "../lib/chime";
 import { pushUndo, undoLast, useUndoCount } from "../lib/undo";
 import { Check, FolderOpen, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -19,6 +20,7 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 export function SettingsPage({ settings, info, onSaved, categories = [], queues = [], initialTab }: { initialTab?: string; settings: Settings; info: AppInfo | null; onSaved: (s: Settings) => void; categories?: Category[]; queues?: Queue[] }) {
+  const wall = useWallPrefs();
   const [tab, setTab] = useState<Tab>((TABS.some(([k]) => k === initialTab) ? initialTab : "general") as Tab);
   const [s, setS] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +122,10 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             <Field label="Görsel tema (arka plan)">
               <ThemePicker />
             </Field>
+            <div className="flex items-start gap-3">
+              <div className="flex-1"><Toggle checked={s.general.seasonalThemes} onChange={(v) => set("general", { seasonalThemes: v })} label="Dönem temalarını öner" hint="Yılbaşı, bayram gibi dönemlerde geçici bir tema önerilir; kabul ederseniz dönem bitince eski temanız geri gelir." /></div>
+              {wall.seasonal && <button type="button" className="btn btn-ghost mt-1" onClick={() => void endSeasonal()}>{wall.seasonal.name}: şimdi bitir</button>}
+            </div>
             <Field label="Klasik tema (görsel seçilmediğinde)">
               <select className="field" value={s.general.theme} onChange={(e) => set("general", { theme: e.target.value as Settings["general"]["theme"] })}>
                 <option value="dark">Koyu</option><option value="light">Açık</option><option value="system">Sistem</option>

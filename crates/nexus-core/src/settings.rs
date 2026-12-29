@@ -22,6 +22,8 @@ pub struct GeneralSettings {
     pub check_updates: bool,
     /// Test (ön) sürümlerini de öner.
     pub include_prerelease: bool,
+    /// Yılbaşı, bayram gibi dönemlerde geçici tema öner.
+    pub seasonal_themes: bool,
 }
 impl Default for GeneralSettings {
     fn default() -> Self {
@@ -37,6 +39,7 @@ impl Default for GeneralSettings {
             prevent_sleep: true,
             check_updates: true,
             include_prerelease: true,
+            seasonal_themes: true,
         }
     }
 }

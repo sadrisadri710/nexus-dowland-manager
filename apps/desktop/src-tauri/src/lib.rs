@@ -208,6 +208,7 @@ pub fn run() {
             commands::app_info,
             commands::finished_log,
             commands::check_all_updates,
+            commands::seasonal_theme,
             commands::apply_updates,
             commands::clipboard_read,
             commands::clipboard_write,

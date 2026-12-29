@@ -45,7 +45,19 @@ export interface WallPrefs {
   dim: number;
   /** Kendi görselinden çıkarılan palet */
   custom?: { mode: "dark" | "light"; accent: string; accent2: string; base: Rgb } | null;
+  /** Geçici dönem teması (yılbaşı vb.): bitiş günü geçince önceki temaya dönülür. */
+  seasonal?: SeasonalPrefs | null;
+  /** Sorulmuş dönem temaları (bir daha sorulmaz). */
+  seasonalSeen?: string[];
 }
+
+export interface SeasonalPrefs {
+  id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb;
+  /** Dönem teması açılmadan önceki tema kimliği */
+  prev: string;
+}
+
+export const SEASONAL_ID = "donem";
 
 const KEY = "nexus.wallpaper";
 const DEFAULTS: WallPrefs = { id: "", alpha: {}, blur: 16, dim: 0.15, custom: null };
@@ -59,6 +71,7 @@ function load(): WallPrefs {
 
 let prefs: WallPrefs = load();
 let customUrl: string | null = null;
+let seasonalUrl: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => { for (const l of listeners) l(); };
 
@@ -75,6 +88,7 @@ export function useWallPrefs(): WallPrefs {
   return useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => prefs);
 }
 export function alphaOf(id: string): number {
+  if (id === SEASONAL_ID && prefs.seasonal) return prefs.alpha[id] ?? (prefs.seasonal.mode === "dark" ? 0.66 : 0.74);
   const t = id === CUSTOM_ID ? null : WALL_THEMES.find((x) => x.id === id);
   const def = t ? (t.mode === "dark" ? 0.66 : 0.74) : prefs.custom ? (prefs.custom.mode === "dark" ? 0.66 : 0.74) : DEFAULT_ALPHA;
   return prefs.alpha[id] ?? def;
@@ -89,6 +103,11 @@ export function wallMode(): "dark" | "light" | null {
 
 function activeTheme(): WallTheme | null {
   if (!prefs.id) return null;
+  if (prefs.id === SEASONAL_ID) {
+    const s = prefs.seasonal;
+    if (!seasonalUrl || !s || seasonalExpired(s)) return null;
+    return { id: SEASONAL_ID, name: s.name, src: seasonalUrl, mode: s.mode, accent: s.accent, accent2: s.accent2, base: s.base };
+  }
   if (prefs.id === CUSTOM_ID) {
     if (!customUrl || !prefs.custom) return null;
     return { id: CUSTOM_ID, name: "Kendi görselin", src: customUrl, ...prefs.custom };
@@ -144,19 +163,19 @@ function idb(): Promise<IDBDatabase> {
     r.onerror = () => rej(r.error);
   });
 }
-async function idbPut(v: string | null) {
+async function idbPut(v: string | null, key = "ozel") {
   const db = await idb();
   await new Promise<void>((res, rej) => {
     const tx = db.transaction("gorsel", "readwrite");
-    if (v === null) tx.objectStore("gorsel").delete("ozel"); else tx.objectStore("gorsel").put(v, "ozel");
+    if (v === null) tx.objectStore("gorsel").delete(key); else tx.objectStore("gorsel").put(v, key);
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
   });
 }
-async function idbGet(): Promise<string | null> {
+async function idbGet(key = "ozel"): Promise<string | null> {
   const db = await idb();
   return new Promise((res) => {
-    const r = db.transaction("gorsel").objectStore("gorsel").get("ozel");
+    const r = db.transaction("gorsel").objectStore("gorsel").get(key);
     r.onsuccess = () => res(typeof r.result === "string" ? r.result : null);
     r.onerror = () => res(null);
   });
@@ -168,9 +187,57 @@ export async function initWallpaper() {
     customUrl = await idbGet().catch(() => null);
     if (!customUrl) prefs = { ...prefs, id: "" };
   }
+  if (prefs.seasonal) {
+    seasonalUrl = await idbGet("donem").catch(() => null);
+    if (!seasonalUrl || seasonalExpired(prefs.seasonal)) await endSeasonal();
+  }
+  apply();
+  emit();
+  // Uygulama günlerce açık kalabilir: dönem bitişi saatte bir denetlenir.
+  setInterval(() => { if (prefs.seasonal && seasonalExpired(prefs.seasonal)) void endSeasonal(); }, 60 * 60 * 1000);
+}
+
+// ---------------- dönem temaları ----------------
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const seasonalExpired = (s: { ends: string }) => today() > s.ends;
+
+/** Bu tema daha önce soruldu mu (ya da şu an açık mı)? */
+export function seasonalAsked(id: string): boolean {
+  return (prefs.seasonalSeen ?? []).includes(id) || prefs.seasonal?.id === id;
+}
+
+export function markSeasonalAsked(id: string) {
+  const seen = [...new Set([...(prefs.seasonalSeen ?? []), id])].slice(-20);
+  prefs = { ...prefs, seasonalSeen: seen };
+  localStorage.setItem(KEY, JSON.stringify(prefs));
+  emit();
+}
+
+/** Kullanıcı kabul etti: görseli saklar ve temayı dönem sonuna kadar açar. */
+export async function startSeasonal(t: { id: string; name: string; ends: string; mode: "dark" | "light"; accent: string; accent2: string; base: Rgb }, image: string) {
+  if (!/^data:image\/(jpeg|png|webp);base64,/.test(image)) throw new Error("Tema görseli geçersiz.");
+  await idbPut(image, "donem");
+  seasonalUrl = image;
+  const prev = prefs.id === SEASONAL_ID ? (prefs.seasonal?.prev ?? "") : prefs.id;
+  markSeasonalAsked(t.id);
+  setWallPrefs({ id: SEASONAL_ID, seasonal: { id: t.id, name: t.name, ends: t.ends, mode: t.mode, accent: t.accent, accent2: t.accent2, base: t.base, prev } });
+}
+
+/** Dönem temasını bitirir; kullanıcı arada başka tema seçmediyse önceki temaya döner. */
+export async function endSeasonal() {
+  const s = prefs.seasonal;
+  await idbPut(null, "donem").catch(() => {});
+  seasonalUrl = null;
+  const back = prefs.id === SEASONAL_ID ? (s?.prev ?? "") : prefs.id;
+  const ok = back === CUSTOM_ID ? !!customUrl : back === "" || WALL_THEMES.some((t) => t.id === back);
+  prefs = { ...prefs, id: ok ? back : "", seasonal: null };
+  localStorage.setItem(KEY, JSON.stringify(prefs));
   apply();
   emit();
 }
+
+export function seasonalImageUrl(): string | null { return seasonalUrl; }
 
 const MAX_BYTES = 20 * 1024 * 1024;
 

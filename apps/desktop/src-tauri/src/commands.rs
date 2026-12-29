@@ -592,6 +592,32 @@ pub fn sweep_update_dirs() {
     }
 }
 
+// ---------------- dönem temaları ----------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonalOffer {
+    pub theme: nexus_core::seasonal::SeasonalTheme,
+    /// Doğrulanmış görsel, veri adresi olarak (arayüz kendi deposunda saklar).
+    pub image: String,
+}
+
+/// Bugün için önerilecek dönem teması; yoksa ya da ayar kapalıysa None. Hata sessizce None olur.
+#[tauri::command]
+pub async fn seasonal_theme(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<Option<SeasonalOffer>> {
+    use tauri::Manager;
+    let s = state.engine.settings();
+    if !s.general.seasonal_themes {
+        return Ok(None);
+    }
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let Ok(Some(theme)) = nexus_core::seasonal::active(&client, &s.general.language).await else { return Ok(None) };
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("donem-temalari");
+    let Ok((_, bytes)) = nexus_core::seasonal::image(&client, &theme, &dir).await else { return Ok(None) };
+    let image = format!("data:{};base64,{}", nexus_core::seasonal::mime_of(&theme.image), nexus_core::seasonal::base64(&bytes));
+    Ok(Some(SeasonalOffer { theme, image }))
+}
+
 // ---------------- pano ----------------
 // Pano, WebView'in tarayıcı izni yerine doğrudan uygulama tarafından okunur/yazılır:
 // "http://tauri.localhost şunu yapmak istiyor" gibi bir izin penceresi çıkmaz.
