@@ -1,3 +1,4 @@
+import type { AppCapture } from "./rules.ts";
 // Uzantı ↔ native host ↔ masaüstü uygulaması mesaj sözleşmesi.
 // Chrome → host mesajları en fazla 4 MB, host → Chrome en fazla 1 MB olabilir.
 
@@ -33,7 +34,8 @@ export type HostRequest =
   | { type: "status" }
   | { type: "open_app" }
   | { type: "prefetch"; url: string; cookies: string | null }
-  | { type: "site_info"; url: string; cookies: string | null };
+  | { type: "site_info"; url: string; cookies: string | null }
+  | { type: "capture_settings" };
 
 export interface StatusResponse {
   type: "status";
@@ -49,6 +51,7 @@ export type HostResponse =
   | ({ id: number } & StatusResponse)
   | { id: number; type: "ok" }
   | { id: number; type: "site_info"; pending: boolean; title?: string; fileStem?: string; qualities?: { id: string; label: string; size?: number | null; ext: string }[]; subtitles?: Subtitle[] }
+  | ({ id: number; type: "capture_settings" } & AppCapture)
   | { id: number; type: "error"; code?: string; message: string };
 
 /** Sayfadaki altyazı: dil kodu, görünen ad, otomatik (konuşma tanıma) mı. */

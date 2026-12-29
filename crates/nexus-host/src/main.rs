@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 const MAX_IN: usize = 4 * 1024 * 1024;
 /// Host → Chrome sınırı 1 MB (Chrome kuralı).
 const MAX_OUT: usize = 1024 * 1024;
-const ALLOWED: [&str; 7] = ["hello", "ping", "status", "add", "open_app", "prefetch", "site_info"];
+const ALLOWED: [&str; 8] = ["hello", "ping", "status", "add", "open_app", "prefetch", "site_info", "capture_settings"];
 
 fn read_message(r: &mut impl Read) -> io::Result<Option<Value>> {
     let mut len = [0u8; 4];

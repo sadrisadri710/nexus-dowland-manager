@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type ExtSettings, type MediaKind } from "./rules.ts";
+import { DEFAULT_SETTINGS, type AppCapture, type ExtSettings, type MediaKind } from "./rules.ts";
 
 export async function loadSettings(): Promise<ExtSettings> {
   const r = await chrome.storage.sync.get("settings");
@@ -44,4 +44,14 @@ export async function addMedia(tabId: number, item: MediaItem): Promise<MediaIte
 
 export async function clearMedia(tabId: number): Promise<void> {
   await chrome.storage.session.remove(key(tabId));
+}
+
+/** Uygulamadan son alınan yakalama ayarları (uygulama kapalıyken bunlar kullanılır). */
+export async function loadAppCapture(): Promise<AppCapture | null> {
+  const r = await chrome.storage.local.get("appCapture");
+  return (r.appCapture as AppCapture | undefined) ?? null;
+}
+
+export async function saveAppCapture(a: AppCapture): Promise<void> {
+  await chrome.storage.local.set({ appCapture: a });
 }

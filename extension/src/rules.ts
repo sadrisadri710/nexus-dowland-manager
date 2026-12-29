@@ -12,6 +12,37 @@ export interface ExtSettings {
   excludedSites: string[];
   forcedSites: string[];
   minSizeKb: number;
+  /** Hiç yakalanmayacak uzantılar (uygulamadan gelir). */
+  excludedExtensions: string[];
+}
+
+/** Masaüstü uygulamasının Ayarlar > Tarayıcı değerleri (tek kaynak). */
+export interface AppCapture {
+  enabled: boolean;
+  extensions: string[];
+  excludedExtensions: string[];
+  minSizeKb: number;
+  ask: boolean;
+  excludedSites: string[];
+  forcedSites: string[];
+}
+
+/** Uygulamanın ayarları eklentininkilerin üzerine yazılır; site listeleri birleştirilir
+ *  (eklentide önceden girilmiş kurallar sessizce kaybolmasın). Yakalama ikisinden biri kapatırsa kapalıdır. */
+export function mergeAppCapture(s: ExtSettings, a: AppCapture | null | undefined): ExtSettings {
+  if (!a) return s;
+  const norm = (l: string[]) => l.map((x) => x.trim().toLowerCase().replace(/^\./, "")).filter(Boolean);
+  const union = (x: string[], y: string[]) => [...new Set([...norm(x), ...norm(y)])];
+  return {
+    ...s,
+    captureEnabled: s.captureEnabled && a.enabled,
+    captureExtensions: norm(a.extensions),
+    excludedExtensions: norm(a.excludedExtensions),
+    minSizeKb: Math.max(0, Number(a.minSizeKb) || 0),
+    autoDownload: !a.ask,
+    excludedSites: union(s.excludedSites, a.excludedSites),
+    forcedSites: union(s.forcedSites, a.forcedSites),
+  };
 }
 
 export const DEFAULT_SETTINGS: ExtSettings = {
@@ -26,6 +57,7 @@ export const DEFAULT_SETTINGS: ExtSettings = {
   excludedSites: [],
   forcedSites: [],
   minSizeKb: 0,
+  excludedExtensions: [],
 };
 
 /** Yalnızca http/https/ftp/ftps; javascript:, data:, blob:, file: reddedilir. */
@@ -104,6 +136,7 @@ export function shouldCapture(s: ExtSettings, d: CaptureInput): CaptureDecision 
   if (forced) return { capture: true };
   const ext = extensionOf(d.filename || "") ?? extensionOf(u.href) ?? extFromMime(d.mime);
   if (!ext) return { capture: false, reason: "uzantı yok", waitForName: !d.filename };
+  if ((s.excludedExtensions ?? []).includes(ext)) return { capture: false, reason: `uzantı hariç tutuldu (${ext})` };
   if (!s.captureExtensions.includes(ext)) return { capture: false, reason: `uzantı listede değil (${ext})` };
   if (s.minSizeKb > 0 && d.fileSize && d.fileSize > 0 && d.fileSize < s.minSizeKb * 1024) return { capture: false, reason: "dosya çok küçük" };
   return { capture: true };

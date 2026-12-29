@@ -5,7 +5,6 @@ const TOGGLES: [keyof ExtSettings, string][] = [
   ["captureEnabled", "İndirme yakalamayı etkinleştir"],
   ["redirectChromeDownloads", "Chrome indirmelerini masaüstü uygulamasına yönlendir"],
   ["askBeforeDownload", "İndirmeden önce onay iste"],
-  ["autoDownload", "Otomatik indir (masaüstünde onay penceresi gösterme)"],
   ["videoDetection", "Video algılamayı etkinleştir"],
   ["showVideoButton", "Sayfada video indirme düğmesini göster"],
   ["notifications", "Bildirimleri etkinleştir"],

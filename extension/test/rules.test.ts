@@ -120,3 +120,18 @@ test("Uzantısız bağlantı: türden uzantı ya da ad beklenir", () => {
   assert.equal(!d.capture && d.waitForName, true);
   assert.equal(shouldCapture(s, { url: "https://ornek.com/indir?id=5", filename: "/tmp/rapor.zip" }).capture, true);
 });
+
+test("uygulama yakalama ayarları esas alınır", async () => {
+  const { mergeAppCapture } = await import("../src/rules.ts");
+  const ext = { ...DEFAULT_SETTINGS, minSizeKb: 0, excludedSites: ["eski.com"] };
+  const s = mergeAppCapture(ext, { enabled: true, extensions: ["zip", ".PDF"], excludedExtensions: ["exe"], minSizeKb: 100, ask: true, excludedSites: ["yeni.com"], forcedSites: [] });
+  assert.deepEqual(s.captureExtensions, ["zip", "pdf"]);
+  assert.equal(s.minSizeKb, 100);
+  assert.equal(s.autoDownload, false);
+  assert.deepEqual(s.excludedSites.sort(), ["eski.com", "yeni.com"]);
+  assert.equal(shouldCapture(s, { url: "https://a.com/x.zip", fileSize: 50 * 1024 }).capture, false, "100 KB altı yakalanmaz");
+  assert.equal(shouldCapture(s, { url: "https://a.com/x.zip", fileSize: 500 * 1024 }).capture, true);
+  assert.equal(shouldCapture({ ...s, captureExtensions: ["exe"] }, { url: "https://a.com/x.exe" }).capture, false, "hariç uzantı");
+  assert.equal(shouldCapture(mergeAppCapture(ext, { enabled: false, extensions: ["zip"], excludedExtensions: [], minSizeKb: 0, ask: false, excludedSites: [], forcedSites: [] }), { url: "https://a.com/x.zip" }).capture, false, "uygulamada kapalı");
+  assert.equal(mergeAppCapture(ext, null), ext);
+});

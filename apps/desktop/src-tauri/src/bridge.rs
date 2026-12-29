@@ -63,6 +63,22 @@ async fn handle(app: AppHandle, msg: Value) -> Value {
             })).collect();
             json!({ "type": "status", "active": active, "queued": queued, "totalSpeed": total_speed, "recent": recent })
         }
+        "capture_settings" => {
+            // Ayarlar > Tarayıcı: eklentinin yakalama kararında esas alınır (tek kaynak uygulama).
+            let b = engine.settings().browser;
+            let rules = engine.db().list_site_rules().unwrap_or_default();
+            let sites = |a: &str| rules.iter().filter(|r| r.enabled && r.action == a).map(|r| r.pattern.clone()).collect::<Vec<_>>();
+            json!({
+                "type": "capture_settings",
+                "enabled": b.capture_enabled,
+                "extensions": b.capture_extensions,
+                "excludedExtensions": b.excluded_extensions,
+                "minSizeKb": b.min_capture_size_kb,
+                "ask": b.ask_before_download,
+                "excludedSites": sites("exclude"),
+                "forcedSites": sites("force"),
+            })
+        }
         "open_app" => {
             crate::show_main(&app);
             json!({ "type": "ok" })

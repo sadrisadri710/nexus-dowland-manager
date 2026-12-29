@@ -2,8 +2,8 @@
 
 import { NativeClient } from "./native.ts";
 import type { AddRequest, HostResponse, StatusResponse, Subtitle } from "./protocol.ts";
-import { qualitiesFromPlayer, type InstantQuality, type PlayerFormat, canonicalVideoPage, extensionOf, isYouTubeVideoPage, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
-import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
+import { qualitiesFromPlayer, type InstantQuality, type PlayerFormat, canonicalVideoPage, extensionOf, isYouTubeVideoPage, isStreamFragmentHost, isVideoSite, mediaKindFrom, mergeAppCapture, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
+import { addMedia, clearMedia, getMedia, loadAppCapture, loadSettings, saveAppCapture, type MediaItem } from "./storage.ts";
 
 declare const __PRODUCT__: string;
 declare const __BUILD_ID__: string;
@@ -102,11 +102,26 @@ function nameFromUrl(u: string): string | null {
   }
 }
 
+/** Yakalama kararı için ayarlar: uygulamanın Ayarlar > Tarayıcı değerleri esas alınır.
+ *  Uygulama kapalıysa ya da yanıt gecikirse son bilinen değerler kullanılır. */
+async function captureSettings() {
+  const [s, cached] = await Promise.all([loadSettings(), loadAppCapture()]);
+  try {
+    const r = await native.request({ type: "capture_settings" }, 500);
+    if (r.type === "capture_settings") {
+      const { id: _id, type: _t, ...app } = r;
+      void saveAppCapture(app);
+      return mergeAppCapture(s, app);
+    }
+  } catch { /* son bilinen */ }
+  return mergeAppCapture(s, cached);
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (passThrough.delete(url) || item.state !== "in_progress") return;
   if (consumeBypass(item.url, item.finalUrl)) return;
-  const s = await loadSettings();
+  const s = await captureSettings();
   const input = {
     url: item.url, finalUrl: item.finalUrl, filename: item.filename, mime: item.mime,
     fileSize: item.totalBytes > 0 ? item.totalBytes : item.fileSize, pageUrl: item.referrer,

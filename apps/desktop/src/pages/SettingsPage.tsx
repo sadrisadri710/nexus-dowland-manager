@@ -209,6 +209,8 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             </div>
             <Toggle checked={s.browser.captureEnabled} onChange={(v) => set("browser", { captureEnabled: v })} label="Tarayıcı indirmelerini yakala" />
             <Toggle checked={s.browser.askBeforeDownload} onChange={(v) => set("browser", { askBeforeDownload: v })} label="İndirmeden önce onay iste" />
+            <ListInput label="Yakalanacak uzantılar" hint="Virgülle ayırın, ör. zip, pdf, mp4." value={s.browser.captureExtensions} onCommit={(v) => set("browser", { captureExtensions: v })} />
+            <ListInput label="Hiç yakalanmayacak uzantılar" hint="Boş bırakılabilir." value={s.browser.excludedExtensions} onCommit={(v) => set("browser", { excludedExtensions: v })} />
             <Field label="En küçük yakalama boyutu (KB)" hint="0: boyut sınırı yok, her dosya yakalanır."><input type="number" min={0} className="field" value={s.browser.minCaptureSizeKb} onChange={(e) => set("browser", { minCaptureSizeKb: +e.target.value })} /></Field>
             <div className="py-3">
               <div className="mb-2 text-[12px] font-semibold muted">Site kuralları (anında kaydedilir)</div>
@@ -348,4 +350,20 @@ function DirInput({ value, onCommit }: { value: string; onCommit: (v: string) =>
   useEffect(() => setDraft(value), [value]);
   const commit = () => { const v = draft.trim(); if (v !== value) onCommit(v); };
   return <input className="field" value={draft} placeholder="Otomatik" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
+}
+
+/** Virgülle ayrılmış uzantı listesi; yazarken değil, alandan çıkınca ya da Enter'da kaydedilir. */
+function ListInput({ label, hint, value, onCommit }: { label: string; hint?: string; value: string[]; onCommit: (v: string[]) => void }) {
+  const joined = value.join(", ");
+  const [draft, setDraft] = useState(joined);
+  useEffect(() => setDraft(joined), [joined]);
+  const commit = () => {
+    const list = [...new Set(draft.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^\./, "")).filter((x) => /^[a-z0-9]{1,10}$/.test(x)))];
+    if (list.join(", ") !== joined) onCommit(list); else setDraft(joined);
+  };
+  return (
+    <Field label={label} hint={hint}>
+      <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+    </Field>
+  );
 }
