@@ -602,20 +602,26 @@ pub struct SeasonalOffer {
     pub image: String,
 }
 
-/// Bugün için önerilecek dönem teması; yoksa ya da ayar kapalıysa None. Hata sessizce None olur.
+/// Bugün için önerilecek dönem temaları; yoksa ya da ayar kapalıysa boş liste. Hatalar sessizce atlanır.
 #[tauri::command]
-pub async fn seasonal_theme(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<Option<SeasonalOffer>> {
+pub async fn seasonal_theme(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<SeasonalOffer>> {
     use tauri::Manager;
     let s = state.engine.settings();
     if !s.general.seasonal_themes {
-        return Ok(None);
+        return Ok(vec![]);
     }
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
-    let Ok(Some(theme)) = nexus_core::seasonal::active(&client, &s.general.language).await else { return Ok(None) };
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let Ok(themes) = nexus_core::seasonal::active(&client, &s.general.language).await else { return Ok(vec![]) };
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("donem-temalari");
-    let Ok((_, bytes)) = nexus_core::seasonal::image(&client, &theme, &dir).await else { return Ok(None) };
-    let image = format!("data:{};base64,{}", nexus_core::seasonal::mime_of(&theme.image), nexus_core::seasonal::base64(&bytes));
-    Ok(Some(SeasonalOffer { theme, image }))
+    nexus_core::seasonal::prune_cache(&dir, &themes);
+    let mut out = Vec::new();
+    for theme in themes {
+        if let Ok((_, bytes)) = nexus_core::seasonal::image(&client, &theme, &dir).await {
+            let image = format!("data:{};base64,{}", nexus_core::seasonal::mime_of(&theme.image), nexus_core::seasonal::base64(&bytes));
+            out.push(SeasonalOffer { theme, image });
+        }
+    }
+    Ok(out)
 }
 
 // ---------------- pano ----------------

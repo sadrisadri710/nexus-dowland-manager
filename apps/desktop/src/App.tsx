@@ -66,7 +66,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [pendingUpd, setPendingUpd] = useState<{ app: UpdateInfo | null; components: boolean } | null>(null);
-  const [seasonOffer, setSeasonOffer] = useState<{ theme: SeasonalTheme; image: string } | null>(null);
+  const [seasonOffer, setSeasonOffer] = useState<{ theme: SeasonalTheme; image: string }[] | null>(null);
+  const [seasonPick, setSeasonPick] = useState(0);
   const [updating, setUpdating] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [queues, setQueues] = useState<Queue[]>([]);
@@ -135,14 +136,16 @@ export default function App() {
   useEffect(() => {
     if (!settings || seasonChecked.current || !settings.general.seasonalThemes) return;
     seasonChecked.current = true;
-    api.seasonalTheme().then((o) => { if (o && !seasonalAsked(o.theme.id)) setSeasonOffer(o); }).catch(() => {});
+    api.seasonalTheme().then((list) => { const fresh = list.filter((o) => !seasonalAsked(o.theme.id)); if (fresh.length) { setSeasonPick(0); setSeasonOffer(fresh); } }).catch(() => {});
   }, [settings]);
   const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
   const answerSeason = async (use: boolean) => {
-    const o = seasonOffer;
+    const list = seasonOffer;
     setSeasonOffer(null);
-    if (!o) return;
-    if (!use) { markSeasonalAsked(o.theme.id); return; }
+    if (!list?.length) return;
+    for (const o of list) markSeasonalAsked(o.theme.id);
+    if (!use) return;
+    const o = list[Math.min(seasonPick, list.length - 1)];
     try { await startSeasonal(o.theme, o.image); } catch (e) { flash((e as Error).message); }
   };
   // Süren indirme varken sorulmaz; bitince sorulur.
@@ -372,16 +375,29 @@ export default function App() {
           <p className="text-[13px]">{updating ? "Güncelleme yükleniyor; bitince Nexus kendiliğinden yeniden açılacak." : "Yeni güncelleme mevcut. Güncellensin mi?"}</p>
         </Modal>
       )}
-      {seasonOffer && !pendingUpd && (
-        <Modal title={seasonOffer.theme.name} onClose={() => answerSeason(false)} width={460} footer={<>
-          <button className="btn btn-ghost" onClick={() => answerSeason(false)}>Hayır</button>
-          <button className="btn btn-primary" autoFocus onClick={() => answerSeason(true)}>Kullan</button>
-        </>}>
-          <img src={seasonOffer.image} alt="" className="mb-3 h-40 w-full rounded-lg object-cover" />
-          <p className="text-[13px]">{seasonOffer.theme.prompt || `${seasonOffer.theme.name} hazır.`} {fmtDay(seasonOffer.theme.ends)} tarihine kadar kullanılsın mı?</p>
-          <p className="mt-1.5 text-[12px] muted">Süre bitince önceki temanız kendiliğinden geri gelir. Ayarlar'dan istediğiniz an bitirebilirsiniz.</p>
-        </Modal>
-      )}
+      {seasonOffer && !pendingUpd && (() => {
+        const cur = seasonOffer[Math.min(seasonPick, seasonOffer.length - 1)];
+        return (
+          <Modal title={cur.theme.prompt || `${cur.theme.name} hazır`} onClose={() => answerSeason(false)} width={seasonOffer.length > 1 ? 620 : 460} footer={<>
+            <button className="btn btn-ghost" onClick={() => answerSeason(false)}>Hayır</button>
+            <button className="btn btn-primary" autoFocus onClick={() => answerSeason(true)}>Kullan</button>
+          </>}>
+            <img src={cur.image} alt="" className="mb-3 aspect-video w-full rounded-lg object-cover" />
+            {seasonOffer.length > 1 && (
+              <div className="mb-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${seasonOffer.length}, 1fr)` }}>
+                {seasonOffer.map((o, i) => (
+                  <button key={o.theme.id} type="button" onClick={() => setSeasonPick(i)} title={o.theme.name}
+                    className={`overflow-hidden rounded-md border-2 ${i === seasonPick ? "border-[var(--color-accent)]" : "border-transparent opacity-75 hover:opacity-100"}`}>
+                    <img src={o.image} alt={o.theme.name} className="aspect-video w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="text-[13px]">{seasonOffer.length > 1 ? "Beğendiğinizi seçin. " : ""}{fmtDay(cur.theme.ends)} tarihine kadar kullanılsın mı?</p>
+            <p className="mt-1.5 text-[12px] muted">Süre bitince önceki temanız kendiliğinden geri gelir. Ayarlar'dan istediğiniz an bitirebilirsiniz.</p>
+          </Modal>
+        );
+      })()}
       {clearDone && (
         <Modal title="Tamamlananları sil" onClose={() => setClearDone(null)} width={460} footer={<>
           <button className="btn btn-ghost" onClick={() => setClearDone(null)}>Vazgeç</button>

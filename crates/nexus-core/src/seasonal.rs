@@ -81,6 +81,21 @@ pub fn valid(t: &SeasonalTheme) -> bool {
         && t.sha256.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Bugün geçerli olan (ve dile uyan) temalar; kullanıcı aralarından seçer (en çok 4).
+pub fn pick_all(list: &[SeasonalTheme], today: NaiveDate, language: &str) -> Vec<SeasonalTheme> {
+    list.iter()
+        .filter(|t| valid(t))
+        .filter(|t| t.languages.is_empty() || t.languages.iter().any(|l| l == language))
+        .filter(|t| date(&t.starts).is_some_and(|a| a <= today) && date(&t.ends).is_some_and(|b| today <= b))
+        .take(4)
+        .cloned()
+        .map(|mut t| {
+            t.decorations.retain(|d| DECORATIONS.contains(&d.as_str()));
+            t
+        })
+        .collect()
+}
+
 /// Bugün geçerli olan (ve dile uyan) ilk tema.
 pub fn pick(list: &[SeasonalTheme], today: NaiveDate, language: &str) -> Option<SeasonalTheme> {
     list.iter()
@@ -110,12 +125,12 @@ async fn get_limited(client: &reqwest::Client, url: &str, max: usize) -> Result<
     Ok(body.to_vec())
 }
 
-/// Bugün için önerilecek dönem teması (yoksa None).
-pub async fn active(client: &reqwest::Client, language: &str) -> Result<Option<SeasonalTheme>> {
-    let Some(base) = base_url() else { return Ok(None) };
+/// Bugün için önerilecek dönem temaları (boş olabilir).
+pub async fn active(client: &reqwest::Client, language: &str) -> Result<Vec<SeasonalTheme>> {
+    let Some(base) = base_url() else { return Ok(vec![]) };
     let body = get_limited(client, &format!("{base}/seasonal.json"), MAX_LIST).await?;
     let list: List = serde_json::from_slice(&body).map_err(|e| NexusError::Other(format!("Tema listesi okunamadı: {e}")))?;
-    Ok(pick(&list.themes, chrono::Local::now().date_naive(), language))
+    Ok(pick_all(&list.themes, chrono::Local::now().date_naive(), language))
 }
 
 /// Görseli indirir (önbellekte doğrulanmış kopyası varsa onu kullanır) ve özetini denetler.
@@ -135,16 +150,19 @@ pub async fn image(client: &reqwest::Client, t: &SeasonalTheme, cache_dir: &Path
         return Err(NexusError::Other("Tema görseli doğrulanamadı.".into()));
     }
     std::fs::create_dir_all(cache_dir)?;
-    // Eski dönem görselleri silinir: yer kaplamasın.
+    std::fs::write(&path, &bytes)?;
+    Ok((path, bytes))
+}
+
+/// Önbellekte yalnız bu dönemin görselleri kalır (eskiler yer kaplamasın).
+pub fn prune_cache(cache_dir: &Path, keep: &[SeasonalTheme]) {
     if let Ok(rd) = std::fs::read_dir(cache_dir) {
         for e in rd.flatten() {
-            if e.file_name() != std::ffi::OsStr::new(&t.image) {
+            if !keep.iter().any(|t| e.file_name() == std::ffi::OsStr::new(&t.image)) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
     }
-    std::fs::write(&path, &bytes)?;
-    Ok((path, bytes))
 }
 
 pub fn mime_of(name: &str) -> &'static str {
@@ -196,6 +214,8 @@ mod tests {
         tr.languages = vec!["tr".into()];
         assert!(pick(&[tr.clone()], d("2026-12-30"), "en").is_none());
         assert!(pick(&[tr], d("2026-12-30"), "tr").is_some());
+        let all = pick_all(&[t("a", "2026-12-28", "2027-01-05"), t("b", "2026-12-28", "2027-01-05"), t("c", "2027-03-01", "2027-03-05")], d("2026-12-30"), "tr");
+        assert_eq!(all.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
     }
 
     #[test]

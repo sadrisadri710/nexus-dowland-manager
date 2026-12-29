@@ -1,3 +1,73 @@
 {
-  "themes": []
+  "themes": [
+    {
+      "id": "yilbasi-2027-noel-gecesi",
+      "name": "Noel gecesi",
+      "accent": "#ff5a5f",
+      "accent2": "#ffc35a",
+      "base": [
+        12,
+        18,
+        46
+      ],
+      "image": "yilbasi-2027-noel-gecesi.jpg",
+      "prompt": "Yılbaşı teması hazır",
+      "starts": "2026-12-28",
+      "ends": "2027-01-05",
+      "mode": "dark",
+      "languages": [],
+      "decorations": [
+        "santa-hat",
+        "snow-cap",
+        "snowfall"
+      ],
+      "sha256": "6bcbb9abfff7bf7d93388338044b1f9616f53117be7931c40290f578b6f9ecdd"
+    },
+    {
+      "id": "yilbasi-2027-kutup-isigi",
+      "name": "Kutup ışığında Noel",
+      "accent": "#ff8fd8",
+      "accent2": "#8b7bff",
+      "base": [
+        22,
+        16,
+        56
+      ],
+      "image": "yilbasi-2027-kutup-isigi.jpg",
+      "prompt": "Yılbaşı teması hazır",
+      "starts": "2026-12-28",
+      "ends": "2027-01-05",
+      "mode": "dark",
+      "languages": [],
+      "decorations": [
+        "santa-hat",
+        "snow-cap",
+        "snowfall"
+      ],
+      "sha256": "2337acf6f7fd5cc5bd27ff9ba3ccd8fcd0d7df1d036402d2641d2fb23923d789"
+    },
+    {
+      "id": "yilbasi-2027-ay-isigi",
+      "name": "Ay ışığında kızak",
+      "accent": "#e98cff",
+      "accent2": "#ffb86b",
+      "base": [
+        20,
+        18,
+        54
+      ],
+      "image": "yilbasi-2027-ay-isigi.jpg",
+      "prompt": "Yılbaşı teması hazır",
+      "starts": "2026-12-28",
+      "ends": "2027-01-05",
+      "mode": "dark",
+      "languages": [],
+      "decorations": [
+        "santa-hat",
+        "snow-cap",
+        "snowfall"
+      ],
+      "sha256": "992f6e139600f6a28e865826c37a44e36c49ef9fa0a6da20ad58d22821747843"
+    }
+  ]
 }
