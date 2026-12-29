@@ -170,6 +170,14 @@ impl Engine {
         e.apply_speed_profile();
         // Uygulama çökmüşse geride kalmış olabilecek oturum (çerez) dosyalarını sil.
         super::site::sweep_cookie_files(&e.temp_dir());
+        // Listeden silinmiş indirmelerden kalan yarım dosyalar (eski sürümler bırakmış olabilir).
+        if let Ok(list) = e.db.list_downloads() {
+            let ids: std::collections::HashSet<String> = list.into_iter().map(|d| d.id).collect();
+            let freed = super::job::sweep_orphan_temp(&e.temp_dir(), &ids);
+            if freed > 0 {
+                tracing::info!("listede olmayan indirmelerin geçici dosyaları temizlendi: {freed} bayt");
+            }
+        }
         Ok(e)
     }
 
@@ -408,7 +416,12 @@ impl Engine {
         // Uzantı indirme bitince gerçek biçime göre düzeltilir; kategori için tahmini uzantı.
         let lower = stem.to_ascii_lowercase();
         let has_media_ext = [".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg"].iter().any(|e| lower.ends_with(e));
-        let name = if has_media_ext { stem } else { format!("{stem}.{}", if audio { "m4a" } else { "mp4" }) };
+        let sub = super::site::quality_of(&media_kind).and_then(super::site::subtitle_choice).map(|(l, _)| l.to_string());
+        let name = match sub {
+            Some(lang) => format!("{stem}.{lang}.srt"),
+            None if has_media_ext => stem,
+            None => format!("{stem}.{}", if audio { "m4a" } else { "mp4" }),
+        };
         let mut req = req;
         req.file_name = Some(name);
         req.media_kind = Some(media_kind);
@@ -632,15 +645,25 @@ impl Engine {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         }
-        let _ = tokio::fs::remove_file(job::part_path(&self.temp_dir(), id)).await;
-        let _ = tokio::fs::remove_dir_all(self.temp_dir().join(format!("{id}.site"))).await;
+        // Yarım indirmenin tüm geçici dosyaları (her indirme türü için) silinir; yer tutmasın.
+        let td = self.temp_dir();
+        let _ = tokio::fs::remove_file(job::part_path(&td, id)).await;
+        let _ = tokio::fs::remove_file(td.join(format!("{id}.joined"))).await;
+        for ext in ["site", "hls", "dash"] {
+            let _ = tokio::fs::remove_dir_all(td.join(format!("{id}.{ext}"))).await;
+        }
         if delete_file && d.status == DownloadStatus::Completed {
-            // Geri Dönüşüm Kutusu'na gönderilir (yanlışlıkla silme geri alınabilsin); olmazsa kalıcı silinir.
+            // Geri Dönüşüm Kutusu'na gönderilir (yanlışlıkla silme geri alınabilsin). Olmazsa dosya silinmez,
+            // kayıt listede kalır ve kullanıcıya söylenir.
             let path = PathBuf::from(&d.save_dir).join(&d.file_name);
-            let p2 = path.clone();
-            let trashed = tokio::task::spawn_blocking(move || trash::delete(&p2).is_ok()).await.unwrap_or(false);
-            if !trashed {
-                let _ = tokio::fs::remove_file(&path).await;
+            if path.exists() {
+                let p2 = path.clone();
+                let r = tokio::task::spawn_blocking(move || trash::delete(&p2)).await;
+                match r {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => return Err(NexusError::Other(format!("Dosya Geri Dönüşüm Kutusu'na taşınamadı ({e}); dosya ve kayıt yerinde bırakıldı."))),
+                    Err(e) => return Err(NexusError::Other(format!("Dosya Geri Dönüşüm Kutusu'na taşınamadı ({e})."))),
+                }
             }
         }
         self.db.delete_download(id)?;

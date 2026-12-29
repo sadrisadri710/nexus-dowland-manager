@@ -1,7 +1,7 @@
 // Service worker: indirme yakalama, sağ tık menüsü, medya algılama ve masaüstü bağlantısı.
 
 import { NativeClient } from "./native.ts";
-import type { AddRequest, HostResponse, StatusResponse } from "./protocol.ts";
+import type { AddRequest, HostResponse, StatusResponse, Subtitle } from "./protocol.ts";
 import { qualitiesFromPlayer, type InstantQuality, type PlayerFormat, canonicalVideoPage, extensionOf, isYouTubeVideoPage, isStreamFragmentHost, isVideoSite, mediaKindFrom, parseM3u8, parseMpd, shouldCapture, urlFromSelection, validUrl } from "./rules.ts";
 import { addMedia, clearMedia, getMedia, loadSettings, type MediaItem } from "./storage.ts";
 
@@ -224,7 +224,17 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 // ---------------- medya algılama ----------------
 
 async function enrich(item: MediaItem): Promise<MediaItem> {
-  if (item.kind === "file") return item;
+  if (item.kind === "file") {
+    // Sayfada bulunan seslerin boyutu bilinmez: küçük arayüz seslerini elemek için sunucuya sor (yalnız başlık).
+    if (!item.size && (item.mime?.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|opus|wav|flac)(\?|$)/i.test(item.url))) {
+      try {
+        const r = await fetch(item.url, { method: "HEAD", credentials: "include" });
+        const n = Number(r.headers.get("content-length"));
+        if (n > 0) item.size = n;
+      } catch { /* boyut bilinmiyorsa listelenir */ }
+    }
+    return item;
+  }
   try {
     const res = await fetch(item.url, { credentials: "include" });
     const text = (await res.text()).slice(0, 2_000_000);
@@ -250,10 +260,12 @@ async function recordMedia(tabId: number, item: MediaItem) {
   // Video sitelerinde (YouTube vb.) sayfa kendisi indirilir; ağdan yakalanan parçalar/ses efektleri gürültüdür.
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (tab?.url && isVideoSite(tab.url)) return;
-  // Çok küçük sesler (bildirim/arayüz sesleri) listelenmez.
-  if (item.kind === "file" && item.mime?.startsWith("audio/") && item.size && item.size < 200 * 1024) return;
   const existing = (await getMedia(tabId)).find((m) => m.url === item.url);
-  const list = await addMedia(tabId, existing ? item : await enrich(item));
+  const full = existing ? item : await enrich(item);
+  // Çok küçük sesler (bildirim/arayüz sesleri) listelenmez; boyut sayfadan değil sunucudan öğrenildikten sonra bakılır.
+  const audio = full.mime?.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|opus|wav|flac)(\?|$)/i.test(full.url);
+  if (full.kind === "file" && audio && full.size && full.size < 200 * 1024) return;
+  const list = await addMedia(tabId, full);
   updateBadge(tabId, list.length);
   chrome.tabs.sendMessage(tabId, { type: "media-updated", count: list.length }).catch(() => {});
 }
@@ -274,7 +286,7 @@ async function prefetchPage(pageUrl: string) {
 }
 
 /** YouTube sayfasının oynatıcısından başlık ve biçimleri okur (anında). Video, adresteki videoyla aynı değilse boş döner. */
-async function playerQualities(tabId: number, pageUrl: string): Promise<{ title: string; qualities: InstantQuality[] } | null> {
+async function playerQualities(tabId: number, pageUrl: string): Promise<{ title: string; qualities: InstantQuality[]; subtitles: Subtitle[] } | null> {
   const want = new URL(pageUrl).searchParams.get("v") ?? pageUrl.match(/\/shorts\/([\w-]{6,})/)?.[1] ?? null;
   if (!want) return null;
   try {
@@ -282,25 +294,35 @@ async function playerQualities(tabId: number, pageUrl: string): Promise<{ title:
       target: { tabId },
       world: "MAIN",
       func: () => {
-        type PR = { videoDetails?: { videoId?: string; title?: string; isLive?: boolean }; streamingData?: { adaptiveFormats?: unknown[]; formats?: unknown[] } };
+        type Name = { simpleText?: string; runs?: { text?: string }[] };
+        type PR = {
+          videoDetails?: { videoId?: string; title?: string; isLive?: boolean }; streamingData?: { adaptiveFormats?: unknown[]; formats?: unknown[] };
+          captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: { languageCode?: string; kind?: string; name?: Name }[] } };
+        };
         const el = document.querySelector("#movie_player") as unknown as { getPlayerResponse?: () => PR } | null;
         const pr = el?.getPlayerResponse?.();
         if (!pr?.videoDetails) return null;
         const fm = [...(pr.streamingData?.adaptiveFormats ?? []), ...(pr.streamingData?.formats ?? [])] as { height?: number; mimeType?: string; contentLength?: string; bitrate?: number }[];
-        return { id: pr.videoDetails.videoId, title: pr.videoDetails.title, live: !!pr.videoDetails.isLive, formats: fm.map((f) => ({ height: f.height, mimeType: f.mimeType, contentLength: f.contentLength, bitrate: f.bitrate })) };
+        // Yalnız sayfada gerçekten olan altyazılar (otomatik çeviri seçenekleri değil).
+        const tracks = pr.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+        const subs = tracks.filter((t) => t.languageCode).map((t) => ({
+          lang: t.languageCode!, auto: t.kind === "asr", name: t.name?.simpleText ?? t.name?.runs?.map((x) => x.text ?? "").join("") ?? t.languageCode!,
+        }));
+        return { id: pr.videoDetails.videoId, title: pr.videoDetails.title, live: !!pr.videoDetails.isLive, subs, formats: fm.map((f) => ({ height: f.height, mimeType: f.mimeType, contentLength: f.contentLength, bitrate: f.bitrate })) };
       },
     });
-    const r = res?.result as { id?: string; title?: string; live?: boolean; formats: PlayerFormat[] } | null;
+    const r = res?.result as { id?: string; title?: string; live?: boolean; formats: PlayerFormat[]; subs?: Subtitle[] } | null;
     if (!r || r.id !== want || r.live) return null;
     const qualities = qualitiesFromPlayer(r.formats);
-    return qualities.length ? { title: r.title ?? "", qualities } : null;
+    const subtitles = (r.subs ?? []).filter((x) => /^[\w-]{1,20}$/.test(x.lang)).slice(0, 40);
+    return qualities.length ? { title: r.title ?? "", qualities, subtitles } : null;
   } catch {
     return null;
   }
 }
 
 /** Sayfadaki kalite menüsü için bilgiyi uygulamadan alır; hazırlanıyorsa kısa aralıklarla yeniden sorar. */
-async function siteQualities(pageUrl: string): Promise<{ ok: boolean; error?: string; qualities?: unknown[]; fileStem?: string }> {
+async function siteQualities(pageUrl: string): Promise<{ ok: boolean; error?: string; qualities?: unknown[]; fileStem?: string; subtitles?: Subtitle[] }> {
   const url = canonicalVideoPage(pageUrl);
   const cookies = await cookieHeader(url);
   const start = Date.now();
@@ -309,7 +331,7 @@ async function siteQualities(pageUrl: string): Promise<{ ok: boolean; error?: st
     try {
       const r = await native.request({ type: "site_info", url, cookies }, 8000);
       if (r.type === "error") return { ok: false, error: r.message };
-      if (r.type === "site_info" && !r.pending) return { ok: true, qualities: r.qualities, fileStem: r.fileStem };
+      if (r.type === "site_info" && !r.pending) return { ok: true, qualities: r.qualities, fileStem: r.fileStem, subtitles: r.subtitles ?? [] };
     } catch (e) {
       return { ok: false, error: (e as Error).message };
     }
@@ -429,6 +451,7 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
       case "download-page": {
         const page = validUrl(msg.url)?.href;
         if (!page) return { ok: false, error: "Geçersiz sayfa adresi." };
+        if (msg.quality && !/^(best|audio|\d{2,4}|sub:[\w-]{1,20}(:auto)?)$/.test(msg.quality)) return { ok: false, error: "Geçersiz kalite." };
         return sendPage(page, msg.title, msg.quality, Array.isArray(msg.qualities) ? msg.qualities.slice(0, 20) : null);
       }
       case "site-qualities": {
@@ -445,7 +468,7 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, reply) => {
         }
         if (instant) {
           void prefetchPage(page);
-          return { ok: true, qualities: instant.qualities, fileStem: instant.title, instant: true };
+          return { ok: true, qualities: instant.qualities, fileStem: instant.title, subtitles: instant.subtitles, instant: true };
         }
         return siteQualities(page);
       }

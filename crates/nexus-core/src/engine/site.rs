@@ -32,7 +32,7 @@ pub fn quality_of(media_kind: &str) -> Option<&str> {
 
 pub fn kind_for(quality: &str) -> String {
     let q = quality.trim();
-    let q = if q == "best" || q == "audio" || (!q.is_empty() && q.chars().all(|c| c.is_ascii_digit())) { q } else { "best" };
+    let q = if q == "best" || q == "audio" || subtitle_choice(q).is_some() || (!q.is_empty() && q.chars().all(|c| c.is_ascii_digit())) { q } else { "best" };
     format!("{KIND_PREFIX}{q}")
 }
 
@@ -61,6 +61,27 @@ pub struct SiteInfo {
     pub qualities: Vec<SiteQuality>,
     /// Önerilen dosya adı (uzantısız, temizlenmiş).
     pub file_stem: String,
+    /// Sayfada gerçekten bulunan altyazılar (otomatik çeviriler hariç).
+    #[serde(default)]
+    pub subtitles: Vec<SiteSubtitle>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteSubtitle {
+    /// Dil kodu (ör. "tr", "en-US")
+    pub lang: String,
+    pub name: String,
+    /// Otomatik oluşturulmuş (konuşma tanıma) altyazı
+    pub auto: bool,
+}
+
+/// Altyazı indirme seçimi: kalite "sub:<dil>" ya da "sub:<dil>:auto".
+pub fn subtitle_choice(quality: &str) -> Option<(&str, bool)> {
+    let rest = quality.strip_prefix("sub:")?;
+    let (lang, auto) = match rest.strip_suffix(":auto") { Some(l) => (l, true), None => (rest, false) };
+    // Dil kodu yalnız harf, rakam ve tire olabilir (komut satırına güvenle geçsin).
+    (!lang.is_empty() && lang.len() <= 20 && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then_some((lang, auto))
 }
 
 #[derive(Debug, Deserialize)]
@@ -77,6 +98,33 @@ struct RawInfo {
     kind: Option<String>,
     #[serde(default)]
     formats: Vec<RawFormat>,
+    language: Option<String>,
+    #[serde(default)]
+    subtitles: std::collections::BTreeMap<String, Vec<RawSub>>,
+    #[serde(default)]
+    automatic_captions: std::collections::BTreeMap<String, Vec<RawSub>>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct RawSub {
+    name: Option<String>,
+}
+
+fn parse_subtitles(raw: &RawInfo) -> Vec<SiteSubtitle> {
+    let mut out: Vec<SiteSubtitle> = raw.subtitles.iter()
+        .filter(|(k, v)| k.as_str() != "live_chat" && !v.is_empty())
+        .map(|(k, v)| SiteSubtitle { lang: k.clone(), name: v.iter().find_map(|s| s.name.clone()).unwrap_or_else(|| k.clone()), auto: false })
+        .collect();
+    // Otomatik altyazılardan yalnız videonun kendi dili ("-orig" ya da videonun dili); çeviriler listelenmez.
+    let lang = raw.language.as_deref().unwrap_or("");
+    for (k, v) in &raw.automatic_captions {
+        let original = k.ends_with("-orig") || (!lang.is_empty() && k == lang && !raw.automatic_captions.contains_key(&format!("{k}-orig")));
+        if original && !v.is_empty() && !out.iter().any(|s| s.lang == *k) {
+            let name = v.iter().find_map(|s| s.name.clone()).unwrap_or_else(|| k.clone());
+            out.push(SiteSubtitle { lang: k.clone(), name, auto: true });
+        }
+    }
+    out
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -173,8 +221,10 @@ pub fn parse_info(json: &str, page_url: &str) -> Result<SiteInfo> {
         let ext = a.ext.clone().unwrap_or_else(|| "m4a".into());
         qualities.push(SiteQuality { id: "audio".into(), label: format!("Yalnızca ses ({ext})"), height: None, size: a.size(), ext });
     }
+    let subtitles = parse_subtitles(&raw);
     let title = raw.title.unwrap_or_else(|| "video".into());
     Ok(SiteInfo {
+        subtitles,
         file_stem: stem_for(&title),
         title,
         site: raw.extractor_key.unwrap_or_else(|| "Site".into()),
@@ -210,6 +260,9 @@ pub fn estimated_size(info: &SiteInfo, quality: &str) -> Option<u64> {
 
 pub fn format_args(quality: &str) -> Vec<String> {
     let v = |s: &str| s.to_string();
+    if let Some((lang, auto)) = subtitle_choice(quality) {
+        return vec![v("--skip-download"), v(if auto { "--write-auto-subs" } else { "--write-subs" }), v("--sub-langs"), v(lang), v("--convert-subs"), v("srt")];
+    }
     match quality {
         "audio" => vec![v("-f"), v("ba[ext=m4a]/ba/b")],
         "best" => vec![v("-f"), v("bv*+ba/b"), v("-S"), v("res,vcodec:h264,ext:mp4:m4a"), v("--merge-output-format"), v("mp4/mkv")],
@@ -510,9 +563,9 @@ pub async fn playlist(t: &Resolved, url: &str, proxy: Option<&str>, cookies: Opt
     parse_playlist(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// İlerleme satırı: `NXP|durum|indirilen|toplam|tahmini_toplam|biçim`
+/// İlerleme satırı: `NXP|durum|indirilen|toplam|tahmini_toplam|biçim|dosya`
 const PROGRESS_TEMPLATE: &str =
-    "download:NXP|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(info.format_id)s";
+    "download:NXP|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(info.format_id)s|%(progress.filename)s";
 const FILE_PRINT: &str = "after_move:NXF|%(filepath)s";
 
 #[derive(Debug, PartialEq)]
@@ -535,7 +588,8 @@ pub fn parse_line(l: &str) -> Line {
                 status: p[0].to_string(),
                 downloaded: num(p[1]).unwrap_or(0),
                 total: num(p[2]).or_else(|| num(p[3])),
-                format: p.get(4).unwrap_or(&"").to_string(),
+                // Biçim + dosya adı: birleşik indirmede ("137+140") görüntü ve ses ayrı sayılsın.
+                format: p[4..].join("|"),
             };
         }
     }
@@ -722,8 +776,23 @@ async fn run_process(ctx: &Arc<JobCtx>, id: &str, d: &mut crate::models::Downloa
         Some(p) => p,
         None => largest_file(work).ok_or_else(|| NexusError::Other("yt-dlp bitti ama çıktı dosyası bulunamadı.".into()))?,
     };
-    let ext = produced.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "mp4".into());
-    let stem = d.file_name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| d.file_name.clone());
+    // Altyazıda dil de adda kalır: "v.tr.srt" → "Video adı.tr.srt".
+    let is_sub = quality_of(&d.media_kind).and_then(subtitle_choice).is_some();
+    let pname = produced.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = match (is_sub, pname.strip_prefix("v.")) {
+        (true, Some(rest)) if !rest.is_empty() => rest.to_string(),
+        _ => produced.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "mp4".into()),
+    };
+    let stem = if is_sub {
+        // "Video adı.tr.srt" → "Video adı" (dil kısmı yeniden eklenir).
+        let s = d.file_name.strip_suffix(".srt").unwrap_or(&d.file_name);
+        match s.rsplit_once('.') {
+            Some((a, l)) if !l.is_empty() && l.len() <= 20 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => a.to_string(),
+            _ => s.to_string(),
+        }
+    } else {
+        d.file_name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| d.file_name.clone())
+    };
     d.file_name = format!("{stem}.{ext}");
     let target = super::job::resolve_target(Path::new(&d.save_dir), &d.file_name, &ctx.cfg.overwrite_policy)?;
     tokio::fs::create_dir_all(&d.save_dir).await?;
@@ -792,12 +861,28 @@ fn largest_file(dir: &Path) -> Option<PathBuf> {
         .ok()?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| p.is_file() && !p.extension().is_some_and(|e| e == "part" || e == "ytdl"))
+        // Yalnız yt-dlp'nin çıktısı ("v.*"); bilgi.json ve oturum dosyası çıktı sayılmaz.
+        .filter(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("v.")) && !p.extension().is_some_and(|e| e == "part" || e == "ytdl"))
         .max_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn subtitles_listed_without_translations() {
+        let j = r#"{"title":"T","language":"tr","formats":[{"format_id":"18","ext":"mp4","height":360,"vcodec":"avc1","acodec":"mp4a"}],
+            "subtitles":{"en":[{"ext":"vtt","name":"English"}],"live_chat":[{"ext":"json"}]},
+            "automatic_captions":{"tr-orig":[{"ext":"vtt","name":"Turkish (Original)"}],"tr":[{"ext":"vtt","name":"Turkish"}],"de":[{"ext":"vtt","name":"German"}]}}"#;
+        let i = super::parse_info(j, "https://www.youtube.com/watch?v=x").unwrap();
+        let l: Vec<_> = i.subtitles.iter().map(|s| (s.lang.as_str(), s.auto)).collect();
+        assert_eq!(l, vec![("en", false), ("tr-orig", true)]);
+        assert_eq!(super::subtitle_choice("sub:tr-orig:auto"), Some(("tr-orig", true)));
+        assert_eq!(super::subtitle_choice("sub:en"), Some(("en", false)));
+        assert_eq!(super::subtitle_choice("sub:en;rm"), None);
+        assert_eq!(super::subtitle_choice("720"), None);
+        assert!(super::format_args("sub:en").contains(&"--write-subs".to_string()));
+    }
+
     #[test]
     fn estimated_size_counts_video_and_audio() {
         use super::{SiteInfo, SiteQuality};
@@ -805,6 +890,7 @@ mod tests {
         let info = SiteInfo {
             title: "t".into(), site: "s".into(), page_url: "u".into(), duration: None, thumbnail: None, uploader: None, file_stem: "t".into(),
             qualities: vec![q("1080", Some(1080), Some(900)), q("720", Some(720), Some(500)), q("audio", None, Some(100))],
+            subtitles: vec![],
         };
         assert_eq!(super::estimated_size(&info, "1080"), Some(900));
         assert_eq!(super::estimated_size(&info, "900"), Some(500));

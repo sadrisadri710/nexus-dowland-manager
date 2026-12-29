@@ -48,5 +48,8 @@ export type HostResponse =
   | { id: number; type: "added"; downloadId: string; fileName: string }
   | ({ id: number } & StatusResponse)
   | { id: number; type: "ok" }
-  | { id: number; type: "site_info"; pending: boolean; title?: string; fileStem?: string; qualities?: { id: string; label: string; size?: number | null; ext: string }[] }
+  | { id: number; type: "site_info"; pending: boolean; title?: string; fileStem?: string; qualities?: { id: string; label: string; size?: number | null; ext: string }[]; subtitles?: Subtitle[] }
   | { id: number; type: "error"; code?: string; message: string };
+
+/** Sayfadaki altyazı: dil kodu, görünen ad, otomatik (konuşma tanıma) mı. */
+export interface Subtitle { lang: string; name: string; auto: boolean }

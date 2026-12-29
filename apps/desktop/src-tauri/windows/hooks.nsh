@@ -1,6 +1,13 @@
 ; Nexus Download Manager kurulum kancaları (Tauri NSIS).
 ; Kurulumdan sonra tarayıcı köprüsü (Native Messaging) HKCU altına kaydedilir; kaldırırken temizlenir.
 
+; Tarayıcı açıkken köprü (nexus-host.exe) çalışır ve dosyası kilitlidir; kapatılmazsa eski sürüm yerinde kalır.
+; Tarayıcı eklentisi bağlantı koparsa kendiliğinden yeniden bağlanır.
+!macro NSIS_HOOK_PREINSTALL
+  nsExec::Exec 'taskkill /IM "nexus-host.exe" /F'
+  Sleep 300
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ExecWait '"$INSTDIR\nexus-desktop.exe" --register-native-host'
 !macroend

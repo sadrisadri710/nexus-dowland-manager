@@ -450,6 +450,37 @@ async function renderSite(panel: HTMLElement, my: number) {
     });
     body.append(row);
   }
+  // Altyazılar: katlanmış bölüm; seçilen dil "Video adı.<dil>.srt" olarak iner.
+  const subs = (r.subtitles ?? []) as { lang: string; name: string; auto: boolean }[];
+  if (subs.length) {
+    const sec = document.createElement("div");
+    sec.className = "sec";
+    let open = false;
+    const box = document.createElement("div");
+    const label = () => `${open ? "▾" : "▸"} Altyazılar (${subs.length})`;
+    sec.textContent = label();
+    sec.addEventListener("click", () => {
+      open = !open;
+      sec.textContent = label();
+      box.innerHTML = "";
+      if (!open) return;
+      for (const t of subs) {
+        const row = document.createElement("div");
+        row.className = "q";
+        row.innerHTML = `<span class="l"></span><span class="s"></span>`;
+        row.querySelector(".l")!.textContent = t.name || t.lang;
+        row.querySelector(".s")!.textContent = t.auto ? "otomatik · SRT" : "SRT";
+        row.addEventListener("click", async () => {
+          closePanel();
+          flash("Gönderiliyor…");
+          const a = await send({ type: "download-page", url: page, title: r.fileStem || title, quality: `sub:${t.lang}${t.auto ? ":auto" : ""}` }).catch((e) => ({ ok: false, error: String(e) }));
+          flash(a?.ok ? "Altyazı indiriliyor ✓" : `Hata: ${a?.error ?? "bilinmiyor"}`);
+        });
+        box.append(row);
+      }
+    });
+    body.append(sec, box);
+  }
 }
 
 // Tek sayfa uygulamalarında (YouTube) adres yeniden yüklenmeden değişir.

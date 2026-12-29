@@ -123,7 +123,7 @@ async fn handle(app: AppHandle, msg: Value) -> Value {
             // Sayfadaki kalite menüsü için: hazırsa bilgi, değilse "hazırlanıyor" (eklenti tekrar sorar).
             let Some(url) = s(&msg, "url") else { return json!({ "type": "error", "message": "Adres eksik." }) };
             match engine.site_info_peek(&url, s(&msg, "cookies")) {
-                Some(Ok(i)) => json!({ "type": "site_info", "pending": false, "title": i.title, "fileStem": i.file_stem, "qualities": i.qualities }),
+                Some(Ok(i)) => json!({ "type": "site_info", "pending": false, "title": i.title, "fileStem": i.file_stem, "qualities": i.qualities, "subtitles": i.subtitles }),
                 Some(Err(e)) => json!({ "type": "error", "message": e }),
                 None => json!({ "type": "site_info", "pending": true }),
             }

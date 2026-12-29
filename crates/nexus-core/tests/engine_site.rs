@@ -340,3 +340,24 @@ async fn non_utf8_error_text_is_explained() {
     let err = e.eng.db().get_download(&d.id).unwrap().error.unwrap_or_default();
     assert!(err.contains("geçici olarak sınırladı"), "{err}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn subtitle_is_listed_and_downloaded_as_srt() {
+    let Some(yt) = ytdlp() else { eprintln!("yt-dlp yok, test atlandı"); return };
+    if !have("ffmpeg") { return; }
+    let e = setup(&yt).await;
+    std::fs::write(e.root.join("src/alt.vtt"), "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nMerhaba dünya\n").unwrap();
+    std::fs::write(e.root.join("src/altyazi.html"), "<!doctype html><html><head><title>Altyazili</title></head><body><video controls src=\"klip.mp4\"><track kind=\"subtitles\" srclang=\"tr\" label=\"Türkçe\" src=\"alt.vtt\"></video></body></html>").unwrap();
+    let url = format!("{}/altyazi.html", e.base);
+    let info = e.eng.site_info(&url, None).await.unwrap();
+    assert!(info.subtitles.iter().any(|s| s.lang == "tr" && !s.auto), "{:?}", info.subtitles);
+
+    let d = e.eng.add(req(url, "site:sub:tr", Some("Altyazili"))).await.unwrap();
+    assert_eq!(d.file_name, "Altyazili.tr.srt");
+    wait(&e.eng, &d.id, &[DownloadStatus::Completed, DownloadStatus::Failed], 90).await;
+    let d = e.eng.db().get_download(&d.id).unwrap();
+    assert_eq!(d.status, DownloadStatus::Completed, "hata: {:?}", d.error);
+    assert_eq!(d.file_name, "Altyazili.tr.srt");
+    let text = std::fs::read_to_string(Path::new(&d.save_dir).join(&d.file_name)).unwrap();
+    assert!(text.contains("Merhaba dünya") && text.contains("-->"), "{text}");
+}

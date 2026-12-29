@@ -73,7 +73,8 @@ export interface NewDownload {
   mediaKind?: string | null;
 }
 export interface SiteQuality { id: string; label: string; height: number | null; size: number | null; ext: string; }
-export interface SiteInfo { title: string; site: string; pageUrl: string; duration: number | null; thumbnail: string | null; uploader: string | null; qualities: SiteQuality[]; fileStem: string; }
+export interface SiteInfo { title: string; site: string; pageUrl: string; duration: number | null; thumbnail: string | null; uploader: string | null; qualities: SiteQuality[]; fileStem: string; subtitles?: SiteSubtitle[]; }
+export interface SiteSubtitle { lang: string; name: string; auto: boolean; }
 export interface ToolStatus { toolsDir: string; ytdlp: string | null; ytdlpVersion: string | null; ffmpeg: string | null; jsRuntime: string | null; busy: string | null; canInstall: boolean; }
 export interface DownloadDetail {
   download: Download; segments: Segment[]; history: HistoryEvent[]; errors: ErrorLog[]; live: LiveProgress | null; fullPath: string;

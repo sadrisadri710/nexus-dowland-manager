@@ -164,6 +164,37 @@ pub enum Outcome {
     Stopped(StopReason),
 }
 
+/// Listeden silinmiş (veritabanında olmayan) indirmelerin geçici dosya/klasörlerini siler; yer tutmasın.
+/// Yalnız adı Nexus'un verdiği kimlikle (UUID) başlayanlara dokunur; listede duran (duraklatılmış,
+/// bekleyen) indirmelerinkiler korunur. Silinen bayt sayısını döndürür.
+pub fn sweep_orphan_temp(temp_dir: &Path, known_ids: &std::collections::HashSet<String>) -> u64 {
+    let Ok(rd) = std::fs::read_dir(temp_dir) else { return 0 };
+    let mut freed = 0u64;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let stem = name.split('.').next().unwrap_or("");
+        if uuid::Uuid::parse_str(stem).is_err() || stem.len() != 36 || known_ids.contains(stem) {
+            continue;
+        }
+        let p = e.path();
+        if p.is_dir() {
+            freed += dir_size(&p);
+            let _ = std::fs::remove_dir_all(&p);
+        } else {
+            freed += e.metadata().map(|m| m.len()).unwrap_or(0);
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+    freed
+}
+
+fn dir_size(p: &Path) -> u64 {
+    std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| {
+        let q = e.path();
+        if q.is_dir() { dir_size(&q) } else { e.metadata().map(|m| m.len()).unwrap_or(0) }
+    }).sum()).unwrap_or(0)
+}
+
 pub fn part_path(temp_dir: &Path, id: &str) -> PathBuf {
     temp_dir.join(format!("{id}.part"))
 }
@@ -677,6 +708,23 @@ async fn finalize(part: &Path, dir: &Path, name: &str, policy: &str) -> Result<P
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sweeps_only_removed_downloads() {
+        let d = tempfile::tempdir().unwrap();
+        let kept = "11111111-1111-4111-8111-111111111111";
+        let gone = "22222222-2222-4222-8222-222222222222";
+        std::fs::write(d.path().join(format!("{kept}.part")), b"abc").unwrap();
+        std::fs::write(d.path().join(format!("{gone}.part")), b"abcd").unwrap();
+        std::fs::create_dir(d.path().join(format!("{gone}.site"))).unwrap();
+        std::fs::write(d.path().join(format!("{gone}.site/v.f137.mp4")), b"12345").unwrap();
+        std::fs::write(d.path().join("kullanici-dosyasi.mp4"), b"x").unwrap();
+        let known: std::collections::HashSet<String> = [kept.to_string()].into();
+        assert_eq!(sweep_orphan_temp(d.path(), &known), 9);
+        assert!(d.path().join(format!("{kept}.part")).exists());
+        assert!(!d.path().join(format!("{gone}.part")).exists());
+        assert!(!d.path().join(format!("{gone}.site")).exists());
+        assert!(d.path().join("kullanici-dosyasi.mp4").exists());
+    }
     #[test]
     fn plans() {
         assert_eq!(plan_segments(Some(10 * MIN_SPLIT), true, 8, true).len(), 8);

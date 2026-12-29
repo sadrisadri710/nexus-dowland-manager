@@ -81,6 +81,8 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
   } : null;
   const [site, setSite] = useState<SiteInfo | null>(instantSite);
   const qualityTouched = useRef(false);
+  // Altyazı (isteğe bağlı): "" yok, yoksa "tr" / "tr:auto"
+  const [subLang, setSubLang] = useState("");
   const [siteBusy, setSiteBusy] = useState(false);
   const [siteError, setSiteError] = useState<string | null>(null);
   const [toolMsg, setToolMsg] = useState<string | null>(null);
@@ -182,6 +184,13 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
         referrer: external?.referrer ?? null,
         mediaKind: siteMode ? `site:${quality}` : undefined,
       }, external?.token);
+      // Altyazı seçildiyse ayrı bir indirme olarak "Video adı.<dil>.srt" iner.
+      if (siteMode && subLang) {
+        await api.add({
+          url: url.trim(), fileName: fileName.trim() || site?.fileStem || null, saveDir: saveDir.trim() || null,
+          connections, queueId, expectedSha256: null, startPaused, referrer: null, mediaKind: `site:sub:${subLang}`,
+        });
+      }
       onAdded(); onClose();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -243,6 +252,12 @@ export function NewDownloadDialog({ initialUrl, queues, settings, onClose, onAdd
               {site.qualities.map((q) => <option key={q.id} value={q.id}>{q.label}{q.size ? ` · ~${bytes(q.size)}` : ""}</option>)}
             </select>
           </Field></div>
+          {!!site.subtitles?.length && <div className="mt-2"><Field label="Altyazı (SRT)">
+            <select className="field" value={subLang} onChange={(e) => setSubLang(e.target.value)}>
+              <option value="">İndirme</option>
+              {site.subtitles.map((t) => { const v = `${t.lang}${t.auto ? ":auto" : ""}`; return <option key={v} value={v}>{t.name}{t.auto ? " (otomatik)" : ""}</option>; })}
+            </select>
+          </Field></div>}
         </div>}
         {!external && <button className="btn btn-ghost mb-2 text-[12px]" onClick={() => { setForceFile(true); setSiteMode(false); setSite(null); setSiteError(null); }}>Doğrudan dosya olarak indir</button>}
       </>}
