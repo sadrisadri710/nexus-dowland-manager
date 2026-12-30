@@ -68,15 +68,27 @@ fn pick(current: &str, releases: &[Release], include_pre: bool) -> UpdateInfo {
         info.available = cur.map(|c| v > c).unwrap_or(true);
         info.latest = Some(v.to_string());
         info.page_url = Some(r.html_url.clone());
-        let asset = r.assets.iter()
-            .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
-            .or_else(|| r.assets.iter().find(|a| a.name.to_ascii_lowercase().ends_with(".exe")));
+        let asset = installer_asset(&r.assets);
         info.installer_url = asset.map(|a| a.browser_download_url.clone());
         info.installer_sha256 = asset.and_then(|a| a.digest.as_deref()).and_then(|d| d.strip_prefix("sha256:")).map(|s| s.to_ascii_lowercase());
         info.notes = r.body.clone();
         info.published_at = r.published_at.clone();
     }
     info
+}
+
+/// Bu sistemin kurulum dosyası: Windows'ta kurulum exe'si, macOS'ta işlemciye uygun dmg.
+fn installer_asset(assets: &[Asset]) -> Option<&Asset> {
+    let ends = |a: &&Asset, s: &str| a.name.to_ascii_lowercase().ends_with(s);
+    if cfg!(target_os = "macos") {
+        let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x64" };
+        return assets.iter().find(|a| ends(a, ".dmg") && a.name.contains(arch))
+            .or_else(|| assets.iter().find(|a| ends(a, ".dmg") && a.name.contains("universal")));
+    }
+    if !cfg!(windows) {
+        return None;
+    }
+    assets.iter().find(|a| ends(a, "-setup.exe")).or_else(|| assets.iter().find(|a| ends(a, ".exe")))
 }
 
 pub async fn check(client: &reqwest::Client, include_pre: bool) -> Result<UpdateInfo> {
@@ -118,12 +130,30 @@ mod tests {
         let i = pick("0.1.0-test.2", &list, true);
         assert!(i.available);
         assert_eq!(i.latest.as_deref(), Some("0.1.0-test.10"));
-        assert_eq!(i.installer_url.as_deref(), Some("https://x/v0.1.0-test.10.exe"));
+        // Windows kurulum dosyası yalnız Windows'ta önerilir.
+        let want = cfg!(windows).then_some("https://x/v0.1.0-test.10.exe");
+        assert_eq!(i.installer_url.as_deref(), want);
         // Kararlı sürümü kullanan, ön sürümleri görmez.
         assert!(!pick("0.1.0", &list, false).available);
         // 0.1.0 > 0.1.0-test.N
         assert!(!pick("0.1.0", &list, true).available);
         assert!(pick("0.1.0", &[rel("v0.2.0", false)], false).available);
+    }
+
+    #[test]
+    fn mac_gets_matching_dmg() {
+        let a = |n: &str| Asset { name: n.into(), browser_download_url: format!("https://x/{n}"), digest: None };
+        let list = [a("Nexus_0.2.0_x64-setup.exe"), a("Nexus_0.2.0_aarch64.dmg"), a("Nexus_0.2.0_x64.dmg")];
+        let got = installer_asset(&list).map(|x| x.name.as_str());
+        if cfg!(windows) {
+            assert_eq!(got, Some("Nexus_0.2.0_x64-setup.exe"));
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!(got, Some("Nexus_0.2.0_aarch64.dmg"));
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(got, Some("Nexus_0.2.0_x64.dmg"));
+        } else {
+            assert_eq!(got, None);
+        }
     }
 }
 

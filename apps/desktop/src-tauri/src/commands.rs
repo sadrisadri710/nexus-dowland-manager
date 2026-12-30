@@ -563,6 +563,15 @@ pub async fn apply_updates(app: tauri::AppHandle, state: State<'_, AppState>, co
         let dir = std::env::temp_dir().join(format!("{UPDATE_DIR_PREFIX}{}", &rand[..16]));
         // create_dir: klasör zaten varsa (önceden yerleştirilmişse) hata verir, üzerine yazılmaz.
         std::fs::create_dir(&dir).map_err(|e| format!("Güncelleme kaydedilemedi: {e}"))?;
+        #[cfg(target_os = "macos")]
+        {
+            // macOS: doğrulanmış disk görüntüsü açılır; kullanıcı uygulamayı Uygulamalar'a sürükler.
+            let path = dir.join("Nexus-guncelleme.dmg");
+            std::fs::write(&path, &bytes).map_err(|e| format!("Güncelleme kaydedilemedi: {e}"))?;
+            std::process::Command::new("/usr/bin/open").arg(&path).spawn().map_err(|e| format!("Kurulum açılamadı: {e}"))?;
+            return Ok(());
+        }
+        #[allow(unreachable_code)]
         let path = dir.join("nexus-setup.exe");
         std::fs::write(&path, &bytes).map_err(|e| format!("Güncelleme kaydedilemedi: {e}"))?;
         // /P: soru sormadan ilerleme göstererek kurar, /R: bitince uygulamayı yeniden açar.

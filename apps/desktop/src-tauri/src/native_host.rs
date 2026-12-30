@@ -59,6 +59,15 @@ fn manifest(host: &Path) -> serde_json::Value {
     })
 }
 
+/// macOS'ta tarayıcıların ~/Library/Application Support altındaki klasörleri.
+#[cfg(target_os = "macos")]
+const MAC_BROWSER_DIRS: &[(&str, &str)] = &[
+    ("chrome", "Google/Chrome"),
+    ("chromium", "Chromium"),
+    ("edge", "Microsoft Edge"),
+    ("brave", "BraveSoftware/Brave-Browser"),
+];
+
 /// Kaydı yapar; hangi tarayıcılar için yapıldığını döner.
 pub fn register(data_dir: &Path) -> Result<Vec<String>, String> {
     let host = host_exe().ok_or("nexus-host bulunamadı (kurulum eksik)")?;
@@ -89,7 +98,31 @@ pub fn register(data_dir: &Path) -> Result<Vec<String>, String> {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = data_dir;
+        let home = dirs::home_dir().ok_or("ev klasörü yok")?;
+        let support = home.join("Library/Application Support");
+        for (browser, rel) in MAC_BROWSER_DIRS {
+            let dir = support.join(rel).join("NativeMessagingHosts");
+            if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join(format!("{}.json", b.native_host_name)), &body).is_ok() {
+                done.push(browser.to_string());
+            }
+        }
+        // Mağaza eklentisi (Windows'taki kayıt anahtarlarının macOS karşılığı): tarayıcı bir
+        // sonraki açılışta eklentiyi indirir ve bir kez onay ister.
+        let id = b.store_extension_id.trim();
+        if !id.is_empty() {
+            let ext = serde_json::to_vec(&json!({ "external_update_url": "https://clients2.google.com/service/update2/crx" })).map_err(|e| e.to_string())?;
+            for (_, rel) in MAC_BROWSER_DIRS {
+                let dir = support.join(rel).join("External Extensions");
+                if support.join(rel).is_dir() && std::fs::create_dir_all(&dir).is_ok() {
+                    let _ = std::fs::write(dir.join(format!("{id}.json")), &ext);
+                }
+            }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = data_dir;
         let home = dirs::home_dir().ok_or("ev klasörü yok")?;

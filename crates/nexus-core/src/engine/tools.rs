@@ -22,6 +22,23 @@ const FFMPEG_BASE: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/down
 const FFMPEG_ZIP: &str = "ffmpeg-master-latest-win64-gpl-shared.zip";
 const DENO_BASE: &str = "https://github.com/denoland/deno/releases/latest/download";
 const DENO_ZIP: &str = "deno-x86_64-pc-windows-msvc.zip";
+
+/// Bu sistem için Deno paketi (yoksa otomatik kurulmaz).
+fn deno_zip() -> Option<&'static str> {
+    if cfg!(windows) {
+        Some(DENO_ZIP)
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("deno-aarch64-apple-darwin.zip")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("deno-x86_64-apple-darwin.zip")
+    } else {
+        None
+    }
+}
+
+/// macOS'ta Finder'dan açılan uygulamalar kabuğun PATH'ini almaz; Homebrew gibi
+/// paket yöneticilerinin klasörleri ayrıca aranır.
+const EXTRA_BIN_DIRS: &[&str] = if cfg!(target_os = "macos") { &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] } else { &[] };
 /// yt-dlp kendiliğinden güncelleme aralığı.
 const UPDATE_EVERY: Duration = Duration::from_secs(7 * 24 * 3600);
 
@@ -85,7 +102,9 @@ fn exe(name: &str) -> String {
 /// PATH'te çalıştırılabilir dosya arar.
 pub fn which(name: &str) -> Option<PathBuf> {
     let file = exe(name);
-    std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(&file)).find(|c| c.is_file()))
+    std::env::var_os("PATH")
+        .and_then(|p| std::env::split_paths(&p).map(|d| d.join(&file)).find(|c| c.is_file()))
+        .or_else(|| EXTRA_BIN_DIRS.iter().map(|d| Path::new(d).join(&file)).find(|c| c.is_file()))
 }
 
 /// Konsol penceresi açmadan, uygulama kapanınca öldürülen bir alt süreç komutu.
@@ -210,7 +229,7 @@ impl Tools {
             ffmpeg: self.find_ffmpeg(s).map(|p| p.display().to_string()),
             js_runtime: self.find_js().await.map(|j| j.label()),
             busy: self.busy.lock().unwrap().clone(),
-            can_install: cfg!(windows) || cfg!(target_os = "linux"),
+            can_install: cfg!(windows) || cfg!(target_os = "linux") || cfg!(target_os = "macos"),
         }
     }
 
@@ -246,7 +265,7 @@ impl Tools {
             ffmpeg_dir = self.find_ffmpeg(s);
         }
         let mut js = self.find_js().await;
-        if js.is_none() && s.auto_install && cfg!(windows) {
+        if js.is_none() && s.auto_install && deno_zip().is_some() {
             self.install_deno(client).await?;
             js = self.find_js().await;
         }
@@ -298,6 +317,8 @@ impl Tools {
             "yt-dlp_win.zip"
         } else if cfg!(target_os = "linux") {
             "yt-dlp_linux"
+        } else if cfg!(target_os = "macos") {
+            "yt-dlp_macos"
         } else {
             return Err(NexusError::Other("Bu işletim sistemi için video aracı otomatik kurulamıyor; PATH'e kurun.".into()));
         };
@@ -375,19 +396,21 @@ impl Tools {
         self.set_busy(Some("Yardımcı bileşen indiriliyor (~45 MB)…"));
         tokio::fs::create_dir_all(&self.dir).await?;
         // Deno'nun özet dosyası PowerShell Get-FileHash biçiminde: "Hash      : ABC..."
-        let txt = fetch_text(client, &format!("{DENO_BASE}/{DENO_ZIP}.sha256sum")).await?;
+        let pkg = deno_zip().ok_or_else(|| NexusError::Other("Bu sistem için yardımcı bileşen otomatik kurulamıyor.".into()))?;
+        let txt = fetch_text(client, &format!("{DENO_BASE}/{pkg}.sha256sum")).await?;
         let want = txt
             .lines()
             .find_map(|l| l.trim().strip_prefix("Hash").map(|r| r.trim_start_matches([' ', ':']).trim().to_ascii_lowercase()))
-            .or_else(|| sum_for(&txt, DENO_ZIP))
+            .or_else(|| sum_for(&txt, pkg))
             .filter(|h| h.len() == 64)
             .ok_or_else(|| NexusError::Other("yardımcı çalıştırıcı özet dosyası okunamadı.".into()))?;
         let zip = self.dir.join("deno.zip.indiriliyor");
-        download_verified(client, &format!("{DENO_BASE}/{DENO_ZIP}"), &zip, &want).await?;
+        download_verified(client, &format!("{DENO_BASE}/{pkg}"), &zip, &want).await?;
         let dest = self.dir.clone();
         let zip2 = zip.clone();
+        let file = exe("deno");
         let res = tokio::task::spawn_blocking(move || {
-            extract(&zip2, &dest, |name| name.eq_ignore_ascii_case("deno.exe").then(|| "deno.exe".to_string()))
+            extract(&zip2, &dest, |name| name.eq_ignore_ascii_case(&file).then(|| file.clone()))
         })
         .await
         .map_err(|e| NexusError::Other(e.to_string()))?;
@@ -494,6 +517,11 @@ fn extract(zip_path: &Path, dest: &Path, pick: impl Fn(&str) -> Option<String>) 
         let mut out = std::fs::File::create(&tmp)?;
         std::io::copy(&mut e, &mut out)?;
         drop(out);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+        }
         replace(&tmp, &dest.join(&file))?;
         n += 1;
     }

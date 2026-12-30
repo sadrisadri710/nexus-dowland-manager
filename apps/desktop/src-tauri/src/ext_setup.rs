@@ -135,7 +135,22 @@ fn find_exe(exe: &str) -> Option<PathBuf> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn find_exe(exe: &str) -> Option<PathBuf> {
+    let app = match exe {
+        "chrome.exe" => "Google Chrome.app/Contents/MacOS/Google Chrome",
+        "msedge.exe" => "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "brave.exe" => "Brave Browser.app/Contents/MacOS/Brave Browser",
+        _ => return None,
+    };
+    let mut roots = vec![PathBuf::from("/Applications")];
+    if let Some(h) = dirs::home_dir() {
+        roots.push(h.join("Applications"));
+    }
+    roots.into_iter().map(|r| r.join(app)).find(|p| p.is_file())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn find_exe(exe: &str) -> Option<PathBuf> {
     let names: &[&str] = match exe {
         "chrome.exe" => &["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],

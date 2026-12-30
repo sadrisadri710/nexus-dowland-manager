@@ -1,0 +1,56 @@
+name: macOS derleme
+# Yalnızca platform dallarında ve elle çalışır; Windows derlemesini ve sürüm yayınını etkilemez.
+on:
+  push:
+    branches: ['platform/**']
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            target: aarch64-apple-darwin
+            runner: macos-latest
+          - arch: x64
+            target: x86_64-apple-darwin
+            runner: macos-13
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Rust testleri
+        run: cargo test --workspace
+      - name: Native host derle
+        run: |
+          cargo build --release -p nexus-host --target ${{ matrix.target }}
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp target/${{ matrix.target }}/release/nexus-host apps/desktop/src-tauri/binaries/nexus-host-${{ matrix.target }}
+      - name: Kurulumla gelen tarayıcı eklentisi
+        run: |
+          cd extension && npm ci && node build.mjs --minify && cd ..
+          rm -rf apps/desktop/src-tauri/resources/extension/*
+          cp -r extension/dist/. apps/desktop/src-tauri/resources/extension/
+      - name: Arayüz bağımlılıkları
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Uygulama ve disk görüntüsü (imzasız)
+        working-directory: apps/desktop
+        run: npx tauri build --target ${{ matrix.target }} --bundles app,dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-macos-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/bundle/dmg/*.dmg
