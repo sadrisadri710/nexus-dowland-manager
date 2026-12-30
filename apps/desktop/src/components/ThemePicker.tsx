@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Check, ImagePlus, Trash2 } from "lucide-react";
 import { Modal } from "./Modal";
-import { CUSTOM_ID, WALL_THEMES, alphaOf, customImageUrl, removeCustomImage, setCustomImage, setWallPrefs, useWallPrefs } from "../lib/wallpaper";
+import { CUSTOM_ID, SEASONAL_ID, WALL_THEMES, alphaOf, customImageUrl, seasonalExpired, seasonalImageUrl, removeCustomImage, setCustomImage, setWallPrefs, useWallPrefs } from "../lib/wallpaper";
 
 /** Görsel tema seçimi: tema küçük resimleri, panel saydamlığı, bulanıklık, karartma ve kendi görselin. */
 export function ThemePicker() {
@@ -29,6 +29,14 @@ export function ThemePicker() {
           style={{ background: "linear-gradient(135deg, #0b1630 50%, #f4f6fb 50%)" }}>
           <span className="rounded-md px-2 py-0.5" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }}>Klasik (görselsiz)</span>
         </button>
+        {p.seasonal && !seasonalExpired(p.seasonal) && seasonalImageUrl() && (
+          <button type="button" onClick={() => setWallPrefs({ id: SEASONAL_ID })} aria-pressed={active === SEASONAL_ID} title={`${p.seasonal.name} (dönem teması)`}
+            className={`relative h-[74px] overflow-hidden rounded-xl border ${active === SEASONAL_ID ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]" : "hairline"}`}>
+            <img src={seasonalImageUrl() ?? ""} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <span className="absolute bottom-1 left-1 right-1 truncate rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }}>{p.seasonal.name}</span>
+            {active === SEASONAL_ID && <span className="absolute right-1 top-1 rounded-full p-0.5" style={{ background: p.seasonal.accent, color: "#061021" }}><Check size={12} /></span>}
+          </button>
+        )}
         {WALL_THEMES.map((t) => (
           <button key={t.id} type="button" onClick={() => setWallPrefs({ id: t.id })} aria-pressed={active === t.id} title={t.name}
             className={`relative h-[74px] overflow-hidden rounded-xl border ${active === t.id ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]" : "hairline"}`}>

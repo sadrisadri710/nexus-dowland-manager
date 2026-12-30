@@ -65,14 +65,17 @@ export function DownloadTable({ items, live, emptyText, onAction }: {
                   <td className="px-4 py-2.5">{l?.phase === "verifying" ? <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-violet" style={{ background: "color-mix(in srgb, var(--color-violet) 14%, transparent)" }}>Doğrulanıyor</span> : <StatusBadge status={d.status} />}</td>
                   <td className="col-folder max-w-[150px] truncate px-4 py-2.5 muted" title={d.saveDir}>{d.saveDir}</td>
                   <td className="sticky-actions px-2 py-2.5">
-                    <div className="flex justify-end gap-0.5 opacity-70 group-hover:opacity-100">
+                    <div className="relative flex justify-end gap-0.5 opacity-70 group-hover:opacity-100">
+                      {/* Üzerine gelince açılanlar solda ayrı katmanda: sağdakiler kaymaz, sütun genişliği değişmez. */}
+                      <div className="row-extras absolute right-full top-1/2 -translate-y-1/2 gap-0.5 rounded-md pl-1">
+                        {(running || d.status === "paused" || d.status === "queued") && <Act icon={Square} title="İptal et" onClick={() => onAction("cancel", d)} />}
+                        <Act icon={RotateCcw} title="Yeniden başlat (baştan)" onClick={() => onAction("restart", d)} />
+                        <Act icon={Link2} title="URL kopyala" onClick={() => onAction("copy", d)} />
+                        <Act icon={Info} title="Özellikler" onClick={() => onAction("details", d)} />
+                      </div>
                       {canStart && <Act icon={Play} title={d.status === "paused" ? "Devam ettir" : "Başlat"} onClick={() => onAction("start", d)} />}
                       {(running || d.status === "queued") && <Act icon={Pause} title="Duraklat" onClick={() => onAction("pause", d)} />}
-                      {(running || d.status === "paused" || d.status === "queued") && <Act extra icon={Square} title="İptal et" onClick={() => onAction("cancel", d)} />}
-                      <Act extra icon={RotateCcw} title="Yeniden başlat (baştan)" onClick={() => onAction("restart", d)} />
                       {d.status === "completed" && <Act icon={FolderOpen} title="Klasörde göster" onClick={() => onAction("reveal", d)} />}
-                      <Act extra icon={Link2} title="URL kopyala" onClick={() => onAction("copy", d)} />
-                      <Act extra icon={Info} title="Özellikler" onClick={() => onAction("details", d)} />
                       <Act icon={Trash2} title="Sil" danger onClick={() => onAction("delete", d)} />
                     </div>
                   </td>

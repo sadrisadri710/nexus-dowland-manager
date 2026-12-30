@@ -77,8 +77,8 @@ select.field option { background: var(--surface); color: var(--text); }
 /* Dar pencerede eylem düğmeleri sütunların üstüne binmesin: düz zemin ve ince bir ayırıcı gölge. */
 .sticky-actions { position: sticky; right: 0; background: var(--surface); box-shadow: -10px 0 12px -10px rgba(0,0,0,.45); }
 tr:hover .sticky-actions { background: var(--surface-2); }
-.sticky-actions .extra { display: none; }
-tr:hover .sticky-actions .extra { display: inline-flex; }
+.sticky-actions .row-extras { display: none; background: var(--surface-2); }
+tr:hover .sticky-actions .row-extras { display: flex; }
 
 /* ---------- pencere düzeni: yuvarlak köşeli yüzen paneller (bütün temalarda) ---------- */
 :root { --shell: #e3e8f2; --surface-solid: var(--surface); }
@@ -103,6 +103,7 @@ html[data-wall] .modal-card { background: var(--surface-solid); }
 /* Eylem sütunu kartla aynı buzlu cam: ayrı opak şerit köşeyi keskin göstermesin, altından kayan yazı da okunmasın */
 html[data-wall] .sticky-actions { background: var(--surface); box-shadow: none; backdrop-filter: blur(calc(var(--wall-blur, 16px) + 8px)); }
 html[data-wall] tr:hover .sticky-actions { background: var(--surface-solid); }
+html[data-wall] .sticky-actions .row-extras { background: var(--surface-solid); }
 /* Pastel vurgu açık zeminde yazı olarak okunmaz: yazı/simge için koyulaştırılmış tonu kullan */
 html[data-wall] .text-accent { color: var(--accent-text, var(--color-accent)); }
 html[data-wall] select.field option { background: var(--surface-solid); }

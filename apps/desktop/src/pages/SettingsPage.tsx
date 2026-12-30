@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getDeleteChoice, setDeleteChoice, type DeleteChoice } from "../lib/deleteChoice";
 import { MenuEditor } from "../components/MenuEditor";
 import { ThemePicker } from "../components/ThemePicker";
-import { endSeasonal, useWallPrefs } from "../lib/wallpaper";
+import { SEASONAL_ID, endSeasonal, setWallPrefs, useWallPrefs } from "../lib/wallpaper";
 import { playChime } from "../lib/chime";
 import { pushUndo, undoLast, useUndoCount } from "../lib/undo";
 import { Check, FolderOpen, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -128,7 +128,11 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
             <div className="flex items-start gap-3">
               <div className="flex-1"><Toggle checked={s.general.seasonalThemes} onChange={(v) => set("general", { seasonalThemes: v })} label="Dönem temalarını öner" hint="Yılbaşı, bayram gibi dönemlerde geçici bir tema önerilir; kabul ederseniz dönem bitince eski temanız geri gelir." /></div>
               {wall.seasonal
-                ? <button type="button" className="btn btn-ghost mt-1" onClick={() => void endSeasonal()}>{wall.seasonal.name}: şimdi bitir</button>
+                ? <div className="mt-1 flex flex-wrap gap-2">
+                    {wall.id !== SEASONAL_ID && <button type="button" className="btn btn-primary" onClick={() => setWallPrefs({ id: SEASONAL_ID })}>{wall.seasonal.name} temasını aç</button>}
+                    <button type="button" className="btn btn-ghost" onClick={() => void endSeasonal()}>{wall.seasonal.name}: şimdi bitir</button>
+                    {s.general.seasonalThemes && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event("nexus:seasonal-offer"))}>Dönem temalarını göster</button>}
+                  </div>
                 : s.general.seasonalThemes && <button type="button" className="btn btn-ghost mt-1" onClick={() => window.dispatchEvent(new Event("nexus:seasonal-offer"))}>Dönem temalarını göster</button>}
             </div>
             <Field label="Klasik tema (görsel seçilmediğinde)">
