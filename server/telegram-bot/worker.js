@@ -21,7 +21,10 @@ const DEFAULT_WELCOME =
 export default {
   async fetch(req, env) {
     // Panele yapıştırırken kalan boşluk, satır sonu ya da baştaki "bot" kelimesi sorun çıkarmasın.
-    if (typeof env.BOT_TOKEN === "string") env = { ...env, BOT_TOKEN: env.BOT_TOKEN.trim().replace(/^bot/i, "").replace(/^["']|["']$/g, "") };
+    if (typeof env.BOT_TOKEN === "string") {
+      const token = env.BOT_TOKEN.trim().replace(/^bot/i, "").replace(/^["']|["']$/g, "");
+      env = { BOT_TOKEN: token, REPORT_CHAT_ID: env.REPORT_CHAT_ID, WEBHOOK_SECRET: env.WEBHOOK_SECRET, WELCOME_TEXT: env.WELCOME_TEXT, RATE: env.RATE };
+    }
     const url = new URL(req.url);
     try {
       if (req.method === "POST" && url.pathname === "/bildir") return await report(req, env);
@@ -55,6 +58,12 @@ async function tg(env, method, body) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!r.ok) {
+    // Teşhis için yalnız yöntem ve Telegram'ın açıklaması yazılır (anahtar ve ileti yazılmaz).
+    let why = "";
+    try { why = (await r.json()).description || ""; } catch { /* yok */ }
+    console.log(`telegram ${method} başarısız: ${r.status} ${why}`);
+  }
   return r.ok;
 }
 
@@ -95,9 +104,12 @@ async function greet(env, chatId, user, replyTo) {
 
 async function update(req, env) {
   if (!env.WEBHOOK_SECRET || req.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
+    console.log("telegram isteği reddedildi: gizli başlık tutmuyor");
     return new Response("Yetkisiz", { status: 401 });
   }
   const u = await req.json();
+  const kind = u.message ? `message/${u.message.chat && u.message.chat.type}` : Object.keys(u).filter((k) => k !== "update_id").join(",");
+  console.log(`güncelleme geldi: ${kind}`);
   // Kanalda "/kimlik" yazılınca kanalın kimliğini söyler (TELEGRAM_CHANNEL_ID için). Kanalda başka bir şeye yanıt verilmez.
   const cp = u.channel_post;
   if (cp && cp.chat && typeof cp.text === "string" && /^\/kimlik(@\w+)?$/.test(cp.text.trim())) {
