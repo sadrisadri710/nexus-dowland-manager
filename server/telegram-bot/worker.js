@@ -129,10 +129,18 @@ async function setup(url, env) {
     return new Response("WEBHOOK_SECRET yalnız İngilizce harf, rakam, _ ve - içerebilir. Değiştirip yeniden deneyin.", { status: 400 });
   }
   if (!env.RATE) return new Response("KV bağlaması (RATE) eksik: Settings > Bindings'ten ekleyin.", { status: 400 });
-  const ok = await tg(env, "setWebhook", {
-    url: `${url.origin}/telegram`,
-    secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ["message", "channel_post"],
+  if (!env.BOT_TOKEN) return new Response("BOT_TOKEN eklenmemiş: Settings > Variables and Secrets'ten Secret olarak ekleyip Deploy deyin.", { status: 400 });
+  if (!/^\d+:[A-Za-z0-9_-]{30,}$/.test(env.BOT_TOKEN)) {
+    return new Response("BOT_TOKEN biçimi yanlış: 123456789:ABC… şeklinde olmalı; başında ya da sonunda boşluk, tırnak ya da 'bot' kelimesi olmamalı.", { status: 400 });
+  }
+  const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/setWebhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "channel_post"] }),
   });
-  return new Response(ok ? "Telegram bağlantısı kuruldu." : "Telegram bağlantısı kurulamadı. BOT_TOKEN doğru mu?", { status: ok ? 200 : 502 });
+  if (r.ok) return new Response("Telegram bağlantısı kuruldu.");
+  // Telegram'ın açıklaması anahtarı içermez; sorunu bulmak için gösterilir.
+  let why = "";
+  try { why = (await r.json()).description || ""; } catch { /* yok */ }
+  return new Response(`Telegram bağlantısı kurulamadı (${r.status}): ${why}`, { status: 502 });
 }
