@@ -95,6 +95,12 @@ async function update(req, env) {
     return new Response("Yetkisiz", { status: 401 });
   }
   const u = await req.json();
+  // Kanalda "/kimlik" yazılınca kanalın kimliğini söyler (TELEGRAM_CHANNEL_ID için). Kanalda başka bir şeye yanıt verilmez.
+  const cp = u.channel_post;
+  if (cp && cp.chat && typeof cp.text === "string" && /^\/kimlik(@\w+)?$/.test(cp.text.trim())) {
+    await tg(env, "sendMessage", { chat_id: cp.chat.id, text: `Bu kanalın kimliği: ${cp.chat.id}` });
+    return new Response("ok");
+  }
   const m = u.message;
   if (!m || !m.chat) return new Response("ok");
   const chatId = String(m.chat.id);
@@ -121,7 +127,7 @@ async function setup(url, env) {
   const ok = await tg(env, "setWebhook", {
     url: `${url.origin}/telegram`,
     secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "channel_post"],
   });
   return new Response(ok ? "Telegram bağlantısı kuruldu." : "Telegram bağlantısı kurulamadı. BOT_TOKEN doğru mu?", { status: ok ? 200 : 502 });
 }

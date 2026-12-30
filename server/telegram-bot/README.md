@@ -21,7 +21,7 @@ derlemesi gönderir (aşağıda 5. adım).
    "Telegram bağlantısı kuruldu" yazmalı. Sonra gizli gruba `/kimlik` yaz; botun söylediği
    sayıyı (`-100…`) `REPORT_CHAT_ID` olarak gir.
 5. **Duyuru:** GitHub deposu → Settings → Secrets and variables → Actions → New secret:
-   `TELEGRAM_BOT_TOKEN` (aynı anahtar) ve `TELEGRAM_CHANNEL_ID` (`@kanaladi` ya da `-100…`).
+   `TELEGRAM_BOT_TOKEN` (aynı anahtar) ve `TELEGRAM_CHANNEL_ID` (`@kanaladi` ya da kanala `/kimlik` yazınca botun söylediği `-100…`).
 6. Uygulamaya sunucunun adresi `config/brand.json` içindeki `reportEndpoint` alanına
    `https://nexus-bot.<hesabın>.workers.dev/bildir` olarak yazılır ve yeni sürüm derlenir.
 
