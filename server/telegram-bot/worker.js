@@ -42,14 +42,27 @@ export default {
 
 const clean = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, max) : "");
 
+const rateKey = (key) => `say:${key}:${Math.floor(Date.now() / 3600000)}`;
 async function overLimit(env, key) {
-  if (!env.RATE) return false;
-  const hour = Math.floor(Date.now() / 3600000);
-  const k = `say:${key}:${hour}`;
+  return parseInt((await env.RATE.get(rateKey(key))) || "0", 10) >= LIMIT_PER_HOUR;
+}
+// Yalnız Telegram'a ulaşan bildirimler sayılır; kurulum hatasında kullanıcının hakkı yanmaz.
+async function count(env, key) {
+  const k = rateKey(key);
   const n = parseInt((await env.RATE.get(k)) || "0", 10);
-  if (n >= LIMIT_PER_HOUR) return true;
   await env.RATE.put(k, String(n + 1), { expirationTtl: 3700 });
-  return false;
+}
+
+async function tgFull(env, method, body) {
+  const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let j = {};
+  try { j = await r.json(); } catch { /* yok */ }
+  if (!r.ok) console.log(`telegram ${method} başarısız: ${j.error_code || r.status} ${j.description || ""}`);
+  return { ok: r.ok, parameters: j.parameters };
 }
 
 async function tg(env, method, body) {
@@ -88,8 +101,16 @@ async function report(req, env) {
   let out = `ID: ${id} · v${clean(r.version, 40)} · ${clean(r.os, 60)}\nTür: ${kind}\n\n${message}`;
   if (errors.length) out += "\n\nHata kayıtları:\n• " + errors.join("\n• ");
   // parse_mode verilmez: ileti düz metin olarak gider, biçimlendirme ya da bağlantı hilesi yapılamaz.
-  const ok = await tg(env, "sendMessage", { chat_id: env.REPORT_CHAT_ID, text: out.slice(0, 4000), disable_web_page_preview: true });
-  return new Response(ok ? "Tamam" : "İletilemedi", { status: ok ? 200 : 502 });
+  // Grup süper gruba dönüşünce Telegram yeni kimliği bildirir; KV'de saklanıp kullanılır.
+  const chat = (await env.RATE.get(`tasindi:${env.REPORT_CHAT_ID}`)) || env.REPORT_CHAT_ID;
+  let res = await tgFull(env, "sendMessage", { chat_id: chat, text: out.slice(0, 4000), disable_web_page_preview: true });
+  const moved = res.parameters && res.parameters.migrate_to_chat_id;
+  if (!res.ok && moved) {
+    await env.RATE.put(`tasindi:${env.REPORT_CHAT_ID}`, String(moved));
+    res = await tgFull(env, "sendMessage", { chat_id: moved, text: out.slice(0, 4000), disable_web_page_preview: true });
+  }
+  if (res.ok) { await count(env, `ip:${ip}`); await count(env, `id:${id}`); }
+  return new Response(res.ok ? "Tamam" : "İletilemedi", { status: res.ok ? 200 : 502 });
 }
 
 async function greet(env, chatId, user, replyTo) {
