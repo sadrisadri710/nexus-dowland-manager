@@ -32,13 +32,13 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - name: Rust testleri
-        run: cargo test --workspace
       - name: Native host derle
         run: |
           cargo build --release -p nexus-host --target ${{ matrix.target }}
           mkdir -p apps/desktop/src-tauri/binaries
           cp target/${{ matrix.target }}/release/nexus-host apps/desktop/src-tauri/binaries/nexus-host-${{ matrix.target }}
+      - name: Rust testleri
+        run: cargo test --workspace
       - name: Kurulumla gelen tarayıcı eklentisi
         run: |
           cd extension && npm ci && node build.mjs --minify && cd ..
