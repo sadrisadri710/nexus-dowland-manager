@@ -57,6 +57,7 @@ async function tg(env, method, body) {
 }
 
 async function report(req, env) {
+  if (!env.RATE) return new Response("Hız sınırı deposu (RATE) bağlı değil", { status: 503 });
   const len = parseInt(req.headers.get("content-length") || "0", 10);
   if (len > 16384) return new Response("Çok büyük", { status: 413 });
   const text = await req.text();
@@ -81,7 +82,7 @@ async function report(req, env) {
 }
 
 async function greet(env, chatId, user, replyTo) {
-  if (!user || user.is_bot) return;
+  if (!user || user.is_bot || !env.RATE) return; // depo yoksa herkesi tekrar tekrar karşılamamak için hiç yazma
   const key = `selam:${chatId}:${user.id}`;
   if (env.RATE && (await env.RATE.get(key))) return; // herkes bir kez karşılanır
   if (env.RATE) await env.RATE.put(key, "1");
@@ -124,6 +125,10 @@ async function update(req, env) {
 
 async function setup(url, env) {
   if (!env.WEBHOOK_SECRET || url.searchParams.get("anahtar") !== env.WEBHOOK_SECRET) return new Response("Yetkisiz", { status: 401 });
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(env.WEBHOOK_SECRET)) {
+    return new Response("WEBHOOK_SECRET yalnız İngilizce harf, rakam, _ ve - içerebilir. Değiştirip yeniden deneyin.", { status: 400 });
+  }
+  if (!env.RATE) return new Response("KV bağlaması (RATE) eksik: Settings > Bindings'ten ekleyin.", { status: 400 });
   const ok = await tg(env, "setWebhook", {
     url: `${url.origin}/telegram`,
     secret_token: env.WEBHOOK_SECRET,

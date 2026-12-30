@@ -15,7 +15,7 @@ derlemesi gönderir (aşağıda 5. adım).
    - Settings → Bindings → KV namespace ekle, değişken adı `RATE`.
    - Settings → Variables and Secrets → **Secret** olarak ekle:
      - `BOT_TOKEN`: BotFather'ın anahtarı
-     - `WEBHOOK_SECRET`: rastgele uzun bir metin (en az 32 harf/rakam)
+     - `WEBHOOK_SECRET`: rastgele uzun bir metin (en az 32 karakter; yalnız İngilizce harf, rakam, `_` ve `-`). Sonradan değiştirirsen 4. adımı yeniden yap.
      - `REPORT_CHAT_ID`: şimdilik `0`, 4. adımda değiştirilecek
 4. Tarayıcıda `https://nexus-bot.<hesabın>.workers.dev/kurulum?anahtar=<WEBHOOK_SECRET>` aç.
    "Telegram bağlantısı kuruldu" yazmalı. Sonra gizli gruba `/kimlik` yaz; botun söylediği
