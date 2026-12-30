@@ -22,6 +22,10 @@ pub struct Brand {
     /// Güncellemelerin denetlendiği GitHub deposu ("sahip/depo"). Boşsa denetim kapalı.
     #[serde(default)]
     pub update_repo: String,
+    /// "Sorun Bildir" iletilerinin gönderildiği aracı sunucu (https). Bot anahtarı orada durur,
+    /// uygulamada değil. Boşsa düğme iletiyi kopyalamayı önerir.
+    #[serde(default)]
+    pub report_endpoint: String,
 }
 
 const BRAND_JSON: &str = include_str!("../../../config/brand.json");

@@ -1,3 +1,4 @@
+import { openReport } from "../components/ReportDialog";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, Trash2 } from "lucide-react";
 import type { ErrorLog, FinishedEntry } from "../lib/types";
@@ -54,7 +55,9 @@ export function History({ showErrors, onShowErrors }: { showErrors: boolean; onS
             <ul className="divide-y divide-[var(--border)] text-[13px]">
               {errors.map((e) => (
                 <li key={e.id} className="py-2">
-                  <div className="flex justify-between"><span className="font-mono text-[11px] text-bad">{e.code}</span><span className="text-[11px] muted">{dateTime(e.createdAt)}</span></div>
+                  <div className="flex items-center justify-between gap-2"><span className="font-mono text-[11px] text-bad">{e.code}</span><span className="flex-1" />
+                    <button type="button" className="text-[11px] muted hover:underline" onClick={() => openReport({ errors: [`${e.code}: ${plain(e.message)}`] })}>Bildir</button>
+                    <span className="text-[11px] muted">{dateTime(e.createdAt)}</span></div>
                   <div>{plain(e.message)}</div>
                 </li>
               ))}

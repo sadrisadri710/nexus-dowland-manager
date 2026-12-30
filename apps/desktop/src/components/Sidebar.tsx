@@ -1,3 +1,5 @@
+import { MessageSquareWarning } from "lucide-react";
+import { openReport } from "./ReportDialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useUiConfig } from "../lib/uiConfig";
 import {
@@ -85,7 +87,12 @@ export function Sidebar({ view, onChange, counts, productName, onEditMenu }: {
           return c ? item(c.id as View, nav.names[id] || c.name, c.kind === "cat" ? Tag : Layers) : null;
         })}
       </nav>
-      <div className="border-t hairline p-3">{item("settings", t("nav.settings"), Cog)}</div>
+      <div className="border-t hairline p-3">
+        {item("settings", t("nav.settings"), Cog)}
+        <button type="button" onClick={() => openReport()} className="mt-0.5 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium muted hover:bg-[var(--surface-2)]">
+          <MessageSquareWarning size={17} /> <span className="flex-1 text-left">{t("nav.report")}</span>
+        </button>
+      </div>
       {menu && (
         <div className="card modal-card fixed z-50 min-w-[190px] p-1 text-[13px]" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           {menu.id !== "settings" && (

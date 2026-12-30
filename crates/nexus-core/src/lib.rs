@@ -13,6 +13,7 @@ pub mod models;
 pub mod secrets;
 pub mod seasonal;
 pub mod ui_config;
+pub mod report;
 pub mod settings;
 pub mod update;
 

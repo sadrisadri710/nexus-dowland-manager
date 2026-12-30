@@ -17,5 +17,6 @@
   ],
   "updateRepo": "sadrisadri710/nexus-dowland-manager",
   "storeExtensionId": "",
-  "edgeStoreExtensionId": ""
+  "edgeStoreExtensionId": "",
+  "reportEndpoint": ""
 }

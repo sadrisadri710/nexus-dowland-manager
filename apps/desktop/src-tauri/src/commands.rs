@@ -707,3 +707,79 @@ pub fn clipboard_write(text: String) -> CmdResult<()> {
     let mut cb = arboard::Clipboard::new().map_err(|e| format!("Pano açılamadı: {e}"))?;
     cb.set_text(text).map_err(|e| format!("Panoya kopyalanamadı: {e}"))
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportInfo {
+    id: String,
+    version: String,
+    os: String,
+    /// Sunucu tanımlı değilse arayüz "Gönder" yerine "Kopyala" önerir.
+    can_send: bool,
+}
+
+fn os_label() -> String {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+        if let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion") {
+            let build: String = k.get_value("CurrentBuild").unwrap_or_default();
+            let display: String = k.get_value("DisplayVersion").unwrap_or_default();
+            // ProductName Windows 11'de de "Windows 10" der; derleme numarasından ayırt edilir.
+            let major = if build.parse::<u32>().unwrap_or(0) >= 22000 { "Windows 11" } else { "Windows 10" };
+            let mut label = major.to_string();
+            if !display.is_empty() {
+                label.push(' ');
+                label.push_str(&display);
+            }
+            if !build.is_empty() {
+                label.push_str(&format!(" ({build})"));
+            }
+            return label;
+        }
+        "Windows".into()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::consts::OS.into()
+    }
+}
+
+#[tauri::command]
+pub fn report_info(state: State<AppState>) -> ReportInfo {
+    ReportInfo {
+        id: nexus_core::report::install_id(&state.data_dir),
+        version: nexus_core::update::current_version(),
+        os: os_label(),
+        can_send: nexus_core::brand::brand().report_endpoint.starts_with("https://"),
+    }
+}
+
+#[tauri::command]
+pub fn reset_install_id(state: State<AppState>) -> String {
+    nexus_core::report::reset_id(&state.data_dir)
+}
+
+/// Kimlik, sürüm ve işletim sistemi burada doldurulur; arayüzden gelen değerlere güvenilmez.
+fn build_report(state: &AppState, kind: String, message: String, errors: Vec<String>) -> nexus_core::report::Report {
+    nexus_core::report::Report {
+        id: nexus_core::report::install_id(&state.data_dir),
+        version: nexus_core::update::current_version(),
+        os: os_label(),
+        kind,
+        message: message.trim().to_string(),
+        errors: errors.iter().take(5).map(|e| nexus_core::report::scrub(e)).collect(),
+    }
+}
+
+#[tauri::command]
+pub fn report_preview(state: State<AppState>, kind: String, message: String, errors: Vec<String>) -> String {
+    nexus_core::report::preview(&build_report(&state, kind, message, errors))
+}
+
+#[tauri::command]
+pub async fn report_send(state: State<'_, AppState>, kind: String, message: String, errors: Vec<String>) -> CmdResult<()> {
+    let r = build_report(&state, kind, message, errors);
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    nexus_core::report::send(&client, &r).await.map_err(|e| e.to_string())
+}

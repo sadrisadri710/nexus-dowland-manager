@@ -1,3 +1,4 @@
+import { ReportDialog, type ReportPrefill } from "./components/ReportDialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setAdminTab, useUiConfig } from "./lib/uiConfig";
 import { MonitorX, Pause, Play, Trash2 } from "lucide-react";
@@ -148,6 +149,12 @@ export default function App() {
     return () => window.removeEventListener("nexus:seasonal-offer", open);
   }, []);
   const ui = useUiConfig();
+  const [report, setReport] = useState<ReportPrefill | null>(null);
+  useEffect(() => {
+    const f = (e: Event) => setReport((e as CustomEvent<ReportPrefill>).detail ?? {});
+    window.addEventListener("nexus:report", f);
+    return () => window.removeEventListener("nexus:report", f);
+  }, []);
   const brandTitle = ui.brand.name.trim() ? [ui.brand.name.trim(), ui.brand.subtitle.trim()].filter(Boolean).join(" ") : (info?.productName ?? "Nexus Download Manager");
   useEffect(() => { document.title = brandTitle; }, [brandTitle]);
   const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
@@ -388,6 +395,7 @@ export default function App() {
           <p className="text-[13px]">{updating ? "Güncelleme yükleniyor; bitince Nexus kendiliğinden yeniden açılacak." : "Yeni güncelleme mevcut. Güncellensin mi?"}</p>
         </Modal>
       )}
+      {report && <ReportDialog prefill={report} onClose={() => setReport(null)} onSent={() => { setReport(null); flash("Bildiriminiz gönderildi, teşekkürler."); }} />}
       {seasonOffer && !pendingUpd && (() => {
         const cur = seasonOffer[Math.min(seasonPick, seasonOffer.length - 1)];
         return (

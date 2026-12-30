@@ -107,6 +107,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TG_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL_ID }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -130,3 +133,16 @@ jobs:
               --notes "Test sürümü. Windows kurulumu (NSIS .exe veya MSI) ve Chrome uzantısı (zip, geliştirici modunda yüklenir)."
           fi
           gh release upload "$TAG" out/* -R "${GITHUB_REPOSITORY}" --clobber
+      - name: Telegram kanalına duyur
+        # Dosyalar eklendikten sonra çalışır; anahtar GitHub "Secrets" bölümündedir, depoda değil.
+        if: ${{ env.TG_TOKEN != '' && env.TG_CHANNEL != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          NOTES="$(gh release view "$TAG" -R "${GITHUB_REPOSITORY}" --json body -q .body | head -c 1500)"
+          TEXT="$(printf 'Yeni sürüm: Nexus Download Manager %s\n\n%s\n\nUygulama açılışta güncellemeyi kendisi önerir. İndirme: %s' "$TAG" "$NOTES" "$URL")"
+          curl -sS --fail-with-body -o /dev/null "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHANNEL}" --data-urlencode "text=${TEXT}" -d disable_web_page_preview=true \
+            || echo "::warning::Telegram duyurusu gönderilemedi"

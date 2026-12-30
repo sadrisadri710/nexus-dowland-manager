@@ -1,0 +1,9 @@
+name = "nexus-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Hız sınırı ve "karşılandı" kaydı için KV. `npx wrangler kv namespace create RATE` komutunun
+# verdiği kimliği aşağıya yazın (ya da panelden Worker > Settings > Bindings ile ekleyin).
+# [[kv_namespaces]]
+# binding = "RATE"
+# id = "…"

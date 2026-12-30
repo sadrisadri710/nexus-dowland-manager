@@ -303,6 +303,7 @@ export function SettingsPage({ settings, info, onSaved, categories = [], queues 
               <div className="muted">Veri klasörü: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dataDir}</span></div>
               <div className="muted">Veritabanı: <span className="font-mono" style={{ color: "var(--text)" }}>{info.dbPath}</span> (şema v{info.schemaVersion})</div>
               <div className="muted">Platform: {info.platform}</div>
+              <InstallId />
               <details className="pt-2 text-[12px] muted">
                 <summary className="cursor-pointer">Açık kaynak lisansları</summary>
                 <p className="mt-1.5">Nexus aşağıdaki açık kaynak bileşenleri kullanır; her biri kendi lisansıyla dağıtılır:
@@ -377,5 +378,29 @@ function ListInput({ label, hint, value, onCommit }: { label: string; hint?: str
     <Field label={label} hint={hint}>
       <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
     </Field>
+  );
+}
+
+/** Hakkında: sorun bildirimlerinde görünen kurulum kimliği; kopyalanabilir, sıfırlanabilir. */
+function InstallId() {
+  const [id, setId] = useState<string | null>(null);
+  const [ask, setAsk] = useState(false);
+  useEffect(() => { api.reportInfo().then((r) => setId(r.id)).catch(() => {}); }, []);
+  if (!id) return null;
+  return (
+    <div className="muted">
+      Kullanıcı kimliği: <span className="font-mono" style={{ color: "var(--text)" }}>{id}</span>
+      <button type="button" className="ml-2 text-[12px] hover:underline" onClick={() => void api.clipboardWrite(id)}>Kopyala</button>
+      <button type="button" className="ml-2 text-[12px] hover:underline" onClick={() => setAsk(true)}>Sıfırla</button>
+      <span className="ml-2 text-[11px]">Rastgeledir; yalnız sorun bildirimlerinizi ayırt etmeye yarar.</span>
+      {ask && (
+        <Modal title="Kimliği sıfırla" onClose={() => setAsk(false)} width={420} footer={<>
+          <button className="btn btn-ghost" autoFocus onClick={() => setAsk(false)}>Vazgeç</button>
+          <button className="btn btn-primary" onClick={() => { setAsk(false); api.resetInstallId().then(setId).catch(() => {}); }}>Sıfırla</button>
+        </>}>
+          <p className="text-[13px]">Yeni bir kimlik üretilir. Bundan sonraki bildirimleriniz eskileriyle eşleştirilemez.</p>
+        </Modal>
+      )}
+    </div>
   );
 }
