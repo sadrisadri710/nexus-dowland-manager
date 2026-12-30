@@ -152,7 +152,11 @@ async function setup(url, env) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "channel_post"] }),
   });
-  if (r.ok) return new Response("Telegram bağlantısı kuruldu.");
+  if (r.ok) {
+    let who = "";
+    try { const me = await (await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/getMe`)).json(); who = me.result && me.result.username ? ` Bağlanan bot: @${me.result.username}` : ""; } catch { /* yok */ }
+    return new Response(`Telegram bağlantısı kuruldu.${who}`);
+  }
   // Telegram'ın açıklaması anahtarı içermez; sorunu bulmak için gösterilir.
   let why = "";
   try { why = (await r.json()).description || ""; } catch { /* yok */ }
