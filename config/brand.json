@@ -18,5 +18,5 @@
   "updateRepo": "sadrisadri710/nexus-dowland-manager",
   "storeExtensionId": "",
   "edgeStoreExtensionId": "",
-  "reportEndpoint": ""
+  "reportEndpoint": "https://nexus-bot.nexusdownloadmanager.workers.dev/bildir"
 }
