@@ -18,7 +18,7 @@ derlemesi gönderir (aşağıda 5. adım).
      - `WEBHOOK_SECRET`: rastgele uzun bir metin (en az 32 karakter; yalnız İngilizce harf, rakam, `_` ve `-`). Sonradan değiştirirsen 4. adımı yeniden yap.
      - `REPORT_CHAT_ID`: şimdilik `0`, 4. adımda değiştirilecek
 4. Tarayıcıda `https://nexus-bot.<hesabın>.workers.dev/kurulum?anahtar=<WEBHOOK_SECRET>` aç.
-   "Telegram bağlantısı kuruldu" yazmalı. Sonra gizli gruba `/kimlik` yaz; botun söylediği
+   "Telegram bağlantısı kuruldu" yazmalı. Sonra botu gizli grupta **önce yönetici yap** (grup bu sırada süper gruba dönüşüp kimliği değişebilir), ardından gruba `/kimlik` yaz (yanıt gelmezse `/kimlik@botunun_adi`); botun söylediği
    sayıyı (`-100…`) `REPORT_CHAT_ID` olarak gir.
 5. **Duyuru:** GitHub deposu → Settings → Secrets and variables → Actions → New secret:
    `TELEGRAM_BOT_TOKEN` (aynı anahtar) ve `TELEGRAM_CHANNEL_ID` (`@kanaladi` ya da kanala `/kimlik` yazınca botun söylediği `-100…`).
