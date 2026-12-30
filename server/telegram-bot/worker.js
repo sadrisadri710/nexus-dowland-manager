@@ -20,6 +20,8 @@ const DEFAULT_WELCOME =
 
 export default {
   async fetch(req, env) {
+    // Panele yapıştırırken kalan boşluk, satır sonu ya da baştaki "bot" kelimesi sorun çıkarmasın.
+    if (typeof env.BOT_TOKEN === "string") env = { ...env, BOT_TOKEN: env.BOT_TOKEN.trim().replace(/^bot/i, "").replace(/^["']|["']$/g, "") };
     const url = new URL(req.url);
     try {
       if (req.method === "POST" && url.pathname === "/bildir") return await report(req, env);
