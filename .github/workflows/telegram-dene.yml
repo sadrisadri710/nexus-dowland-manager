@@ -1,0 +1,22 @@
+name: Telegram duyurusunu dene
+# Elle ya da bu dosya değişince çalışır: kanala kısa bir deneme mesajı gönderir.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/telegram-dene.yml]
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    env:
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TG_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+    steps:
+      - name: Deneme mesajı
+        run: |
+          if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHANNEL" ]; then echo "::error::TELEGRAM_BOT_TOKEN ya da TELEGRAM_CHANNEL_ID eklenmemiş"; exit 1; fi
+          RESP=$(curl -sS "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHANNEL}" \
+            --data-urlencode "text=Nexus Download Manager kanalı hazır. Yeni sürümler burada duyurulacak." \
+            -d disable_web_page_preview=true)
+          echo "$RESP" | grep -q '"ok":true' && echo "Gönderildi" || { echo "::error::$(echo "$RESP" | sed -n 's/.*"description":"\([^"]*\)".*/\1/p')"; exit 1; }
